@@ -66,6 +66,7 @@ dependencies = [
  "chrono",
  "ehs-core",
  "ehs-domain",
+ "ehs-forms",
  "ehs-master-sync",
  "serde",
  "serde_json",

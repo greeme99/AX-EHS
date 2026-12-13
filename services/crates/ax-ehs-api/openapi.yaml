@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 0.2.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, P1 확장)
+  version: 0.3.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, P2 확장)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -160,3 +160,56 @@ paths:
       summary: HRP 사원 동기화 CloudEvents 내부 수신 (STD-ARC-13)
       responses:
         "200": { description: APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE }
+  /api/v1/ehs/form-templates:
+    get:
+      summary: 동적 법정 서식 JSON 템플릿 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 활성 템플릿 목록 }
+  /api/v1/ehs/form-submissions:
+    post:
+      summary: 동적 법정 서식 검증(ehs-forms) 및 제출
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 제출 완료 }
+        "400": { description: 필수 필드 누락 (RFC 9457) }
+  /api/v1/ehs/work-permits:
+    get:
+      summary: 고위험 작업허가(PTW) 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: PTW 목록 }
+    post:
+      summary: 고위험 작업허가(PTW) 신청
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 신청 완료 }
+  /api/v1/ehs/work-permits/{id}/transition:
+    post:
+      summary: PTW 상태 전이 (APPROVED 시 Outbox com.ax.ehs.work-permit.approved.v1 발행)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 상태 전이 완료 }
+        "400": { description: 허용되지 않은 상태 전이 }
+  /api/v1/ehs/chemicals:
+    get:
+      summary: 화학물질·SDS·RoHS/REACH 인벤토리 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 화학물질 목록 }
+    post:
+      summary: 화학물질·SDS 등록 (규제 대상 시 Outbox com.ax.ehs.chemical.regulated.v1 발행)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 등록 완료 }
+  /api/v1/ehs/waste-manifests:
+    get:
+      summary: 폐기물 위탁 인계서(올바로 연계 대비) 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 인계서 목록 }
+    post:
+      summary: 폐기물 위탁 인계서 등록
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 등록 완료 }

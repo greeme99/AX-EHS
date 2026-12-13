@@ -8,6 +8,7 @@ axum.workspace = true
 chrono.workspace = true
 ehs-core = { path = "../ehs-core" }
 ehs-domain = { path = "../ehs-domain" }
+ehs-forms = { path = "../ehs-forms" }
 ehs-master-sync = { path = "../ehs-master-sync" }
 serde.workspace = true
 serde_json.workspace = true

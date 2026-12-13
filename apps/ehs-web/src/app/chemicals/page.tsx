@@ -1,0 +1,157 @@
+"use client";
+// AX-EHS 화학물질·SDS 및 RoHS/REACH 규제 관리 화면을 제공한다.
+
+import { useState } from "react";
+
+interface ChemicalItem {
+  id: string;
+  plantCode: string;
+  itemCode: string;
+  chemicalName: string;
+  casNo: string;
+  sdsVersion: string;
+  rohsCompliant: boolean;
+  reachSvhc: boolean;
+}
+
+const INITIAL_CHEMICALS: ChemicalItem[] = [
+  {
+    id: "chem-1",
+    plantCode: "P02",
+    itemCode: "RM-ETCH-001",
+    chemicalName: "염화제2철 에칭액 (FeCl3)",
+    casNo: "7705-08-0",
+    sdsVersion: "v3.2",
+    rohsCompliant: true,
+    reachSvhc: false,
+  },
+  {
+    id: "chem-2",
+    plantCode: "P01",
+    itemCode: "RM-NMP-002",
+    chemicalName: "N-메틸-2-피롤리돈 (NMP)",
+    casNo: "872-50-4",
+    sdsVersion: "v4.0",
+    rohsCompliant: true,
+    reachSvhc: true,
+  },
+];
+
+export default function ChemicalsPage() {
+  const [items, setItems] = useState<ChemicalItem[]>(INITIAL_CHEMICALS);
+  const [itemCode, setItemCode] = useState("");
+  const [chemicalName, setChemicalName] = useState("");
+  const [casNo, setCasNo] = useState("");
+  const [reachSvhc, setReachSvhc] = useState(false);
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!itemCode.trim() || !chemicalName.trim() || !casNo.trim()) return;
+    setItems((prev) => [
+      {
+        id: `chem-${Date.now()}`,
+        plantCode: window.AX_USER?.plantCode ?? "P02",
+        itemCode: itemCode.trim(),
+        chemicalName: chemicalName.trim(),
+        casNo: casNo.trim(),
+        sdsVersion: "v1.0",
+        rohsCompliant: true,
+        reachSvhc,
+      },
+      ...prev,
+    ]);
+    setItemCode("");
+    setChemicalName("");
+    setCasNo("");
+    setReachSvhc(false);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-xl font-bold">화학물질·SDS 및 규제 관리</h1>
+        <p className="text-xs opacity-70 mt-1">
+          MDM 품목 마스터 기반 CAS No · SDS · RoHS/REACH SVHC 관리 (규제 판정 시 PLM/WMS/QMS Outbox 발행)
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
+          <table className="w-full text-xs">
+            <thead className="bg-[var(--ax-surface-alt)] text-left">
+              <tr>
+                <th className="p-2.5">사업장</th>
+                <th className="p-2.5">품목코드</th>
+                <th className="p-2.5">화학물질명 / CAS</th>
+                <th className="p-2.5">SDS</th>
+                <th className="p-2.5">RoHS / REACH</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((c) => (
+                <tr key={c.id} className="border-t border-[var(--ax-border)]">
+                  <td className="p-2.5 font-semibold">{c.plantCode}</td>
+                  <td className="p-2.5 font-mono">{c.itemCode}</td>
+                  <td className="p-2.5">
+                    <div className="font-medium">{c.chemicalName}</div>
+                    <div className="opacity-65">CAS {c.casNo}</div>
+                  </td>
+                  <td className="p-2.5">{c.sdsVersion}</td>
+                  <td className="p-2.5 space-x-1">
+                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">
+                      {c.rohsCompliant ? "RoHS 적합" : "RoHS 초과"}
+                    </span>
+                    {c.reachSvhc ? (
+                      <span className="px-2 py-0.5 rounded bg-amber-600 text-white font-bold">
+                        REACH SVHC
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <form
+          onSubmit={handleAdd}
+          className="p-4 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] space-y-3"
+        >
+          <h2 className="text-sm font-bold">화학물질 프로파일 등록</h2>
+          <input
+            value={itemCode}
+            onChange={(e) => setItemCode(e.target.value)}
+            placeholder="MDM 품목코드 (예 RM-SOLV-003)"
+            className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+          />
+          <input
+            value={chemicalName}
+            onChange={(e) => setChemicalName(e.target.value)}
+            placeholder="화학물질명"
+            className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+          />
+          <input
+            value={casNo}
+            onChange={(e) => setCasNo(e.target.value)}
+            placeholder="CAS No (예 67-63-0)"
+            className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+          />
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={reachSvhc}
+              onChange={(e) => setReachSvhc(e.target.checked)}
+            />
+            <span>REACH SVHC 고위험성 우려물질 해당</span>
+          </label>
+          <button
+            type="submit"
+            className="w-full py-2 rounded bg-[#1976d2] text-white text-xs font-bold"
+          >
+            등록
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

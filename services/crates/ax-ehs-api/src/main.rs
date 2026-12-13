@@ -1,5 +1,6 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod p2;
 mod safety;
 mod sync;
 
@@ -88,6 +89,24 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/ehs/incidents/:id/capas",
             get(safety::list_capas).post(safety::create_capa),
+        )
+        .route("/api/v1/ehs/form-templates", get(p2::list_form_templates))
+        .route("/api/v1/ehs/form-submissions", post(p2::submit_form))
+        .route(
+            "/api/v1/ehs/work-permits",
+            get(p2::list_work_permits).post(p2::create_work_permit),
+        )
+        .route(
+            "/api/v1/ehs/work-permits/:id/transition",
+            post(p2::transition_work_permit),
+        )
+        .route(
+            "/api/v1/ehs/chemicals",
+            get(p2::list_chemicals).post(p2::create_chemical),
+        )
+        .route(
+            "/api/v1/ehs/waste-manifests",
+            get(p2::list_waste_manifests).post(p2::create_waste_manifest),
         )
         .route(
             "/api/v1/internal/events/mdm-org-updated",

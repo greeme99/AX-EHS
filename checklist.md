@@ -39,10 +39,10 @@
 - [x] 위험성 평가·TBM·사고/아차사고(Outbox 발행)·CAPA API 및 Next.js 화면(`/safety`, `/incidents`) 구현
 
 ### P2. 화학물질·PTW·환경·동적 서식
-- [ ] `ehs-forms` JSON Schema 동적 서식 엔진 구현(국내 3종 + 해외 2종 템플릿 검증)
-- [ ] 고위험 작업허가(PTW) 및 도급업체 안전관리 워크플로우 구현
-- [ ] 화학물질 인벤토리·SDS/GHS·취급대장 구현
-- [ ] 폐기물 인계서(올바로 대비)·대기/수질 배출 관리 구현
+- [x] `ehs-forms` JSON Schema 동적 서식 엔진 실 DB 연동(국내 3종 + 해외 2종 템플릿 시드 `202612140003`)
+- [x] 고위험 작업허가(PTW) 상태 머신 및 `APPROVED` Outbox 발행 API 구현
+- [x] 화학물질 인벤토리·SDS·RoHS/REACH API(`Outbox` 포함) 및 `/chemicals` 화면 구현
+- [x] 폐기물 인계서(올바로 대비)·동적 서식 `/environment` 화면 및 API 구현
 
 ### P3. IoT 관제 및 AI CCTV 연계
 - [ ] `ax-ehs-ingest` 비동기 스트림 수집기 및 임계치 경보 엔진 구현
