@@ -1,0 +1,21 @@
+# Rust / Cargo
+/services/target/
+target/
+**/*.rs.bk
+
+# Next.js / Node
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

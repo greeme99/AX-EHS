@@ -1,0 +1,38 @@
+# AX-EHS
+
+AX-EHS는 국내외 7개 제조사업장(국내 3 · 해외 4)과 다품종 사업부(배터리/ESS · 의료기기/FPCB · 환경/수처리 필터)의 환경(Environment)·보건(Health)·안전(Safety) 업무를 통합 관리하는 스마트 EHS 시스템이다.
+
+본 시스템은 `AX-EP-STD-001 v1.6`, `06_Platform_Standard_ADR_v1.md (v1.12)`, `docs/orchestrator/MASTER_DATA_STANDARD.md (v1.4)` 기준선을 준수하여 설계·구축한다.
+
+## 표준 배치 요약 (승인 요청 대상)
+
+| 항목 | 표준안 | 근거 |
+|---|---|---|
+| 모듈 코드 | `AX-EHS` | 신규 기간 업무 시스템 |
+| Web 포트 | `3014` (Next.js LTS · `apps/ehs-web`, `output: 'standalone'`) | `STD-ARC-01` · 사용자 확정 |
+| API 포트 | `4150` (`127.0.0.1`) | `AX-EP-STD-001` 3장 미사용 포트 |
+| Keycloak Client | `ax-ehs-web` (Authorization Code + PKCE `S256`) | `STD-AUTH-01` |
+| 데이터베이스 | 중앙 PostgreSQL(`ax-postgres :15432`) `axedp` 내 전용 스키마 `ehs` | `STD-ARC-12` |
+| 이벤트 토큰 | `ehs` (`com.ax.ehs.{entity}.{action}.v1`) | `STD-ARC-05` |
+| 기준정보 회사코드 | `company_code = AX`, 기본 사업장 `P01` (다사업장 `P01`~`P07` 확장) | `STD-ARC-11`, `STD-ARC-13` |
+| 백엔드 스택 | **확정** — Rust 2021 · Cargo Workspace 멀티 Crate (`ehs-core`, `ehs-master-sync`, `ehs-forms`, `ehs-domain`, `ax-ehs-api`, `ax-ehs-ingest`) · Axum 0.7 · sqlx 0.8 · Tokio | 사용자 확정 (`STD-ARC-10` 등재) |
+| 저장소 전략 | 독립 Git 저장소 (`AX-EHS/`, `main` 브랜치 — 원격 확정 시 `AX-EP` 서브모듈 편입) | 사용자 확정 |
+
+## 프로젝트 문서
+
+- [00. 벤치마킹 및 구성 요구사항](docs/00_벤치마킹_및_구성요구사항.md)
+- [01. AX-EHS 프로젝트 개발계획서 v1.0](docs/01_AX-EHS_프로젝트_개발계획서_v1.md)
+- [온보딩 및 단계별 체크리스트](checklist.md)
+- [작업 컨텍스트 노트](context-notes.md)
+- [요청서 1. 표준 레지스트리 및 ADR 승인 요청](docs/requests/REQ-EHS-01_표준레지스트리_및_ADR_승인요청_v1.md)
+- [요청서 2. Keycloak SSO 및 역할·릴레이 프로비저닝 요청](docs/requests/REQ-EHS-02_Keycloak_SSO_및_역할_프로비저닝_요청_v1.md)
+
+## 단계별 추진 현황
+
+| 단계 | 범위 | 상태 |
+|---|---|---|
+| P0 | 기획·표준 정합성 확정, 레지스트리·Keycloak·ADR 요청, 스캐폴딩 | 기획 완료 (승인 대기) |
+| P1 | 멀티사이트 코어(7개 사업장 프로파일, 마스터 동기화, 사고·아차사고, 위험성평가·TBM) | 대기 |
+| P2 | 화학물질/SDS, 고위험작업허가(PTW), 동적 법정서식 엔진, 환경·폐기물(올바로 연계 대비) | 대기 |
+| P3 | 배터리/클린룸 IoT 비동기 관제(`ax-ehs-ingest`), AI Platform CCTV 이벤트 연동 | 대기 |
+| P4 | 글로벌 공급망 ESG/RoHS/REACH 리포팅, EIS 경영지표 연계 및 E2E 관통 검증 | 대기 |
