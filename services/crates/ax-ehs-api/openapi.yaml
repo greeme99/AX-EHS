@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: AX-EHS Domain API
+  version: 0.1.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수)
+servers:
+  - url: http://127.0.0.1:4150
+    description: Local Rust API Server
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ProblemDetail:
+      type: object
+      required: [type, title, status, detail]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+    SiteProfile:
+      type: object
+      required: [companyCode, plantCode, countryCode, regulatoryRegime, timezone, businessUnit]
+      properties:
+        companyCode: { type: string, example: AX }
+        plantCode: { type: string, example: P01 }
+        countryCode: { type: string, example: KR }
+        regulatoryRegime: { type: string, example: KR_SAPA }
+        timezone: { type: string, example: Asia/Seoul }
+        businessUnit:
+          type: string
+          enum: [BATTERY_ESS, MEDICAL_FPCB, WATER_FILTER, GENERAL]
+paths:
+  /api/v1/health/ready:
+    get:
+      summary: 서비스 준비 상태 점검
+      responses:
+        "200":
+          description: Ready
+  /api/v1/ehs/sites:
+    get:
+      summary: 7개 제조사업장 EHS 프로파일 목록 조회
+      security:
+        - bearerAuth: []
+      x-required-roles:
+        - ehs:admin
+        - ehs:site_manager
+        - ehs:safety_officer
+        - ehs:env_officer
+        - ehs:inspector
+        - platform:executive
+      responses:
+        "200":
+          description: 사업장 프로파일 목록
+        "401":
+          description: 인증 실패 (RFC 9457)
+        "403":
+          description: 권한 부족 (RFC 9457)
+  /api/v1/internal/events/mdm-org-updated:
+    post:
+      summary: MDM 사업장 변경 CloudEvents 내부 수신 (STD-ARC-13)
+      parameters:
+        - name: X-Internal-Event-Secret
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 처리 결과 (APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE)
+        "401":
+          description: 내부 시크릿 불일치

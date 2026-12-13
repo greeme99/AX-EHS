@@ -28,10 +28,10 @@
 ## C. Phase별 개발 마일스톤
 
 ### P0. 기반 구축
-- [ ] `AX-EHS/services/` Cargo Workspace(`ehs-core`, `ehs-master-sync`, `ehs-forms`, `ehs-domain`, `ax-ehs-api`, `ax-ehs-ingest`) 초기화
-- [ ] `axedp.ehs` 초기 마이그레이션 및 `openapi.yaml` 초안 커밋
-- [ ] Keycloak JWT 검증 미들웨어 및 RFC 9457 오류 모델 구현
-- [ ] 공통 UI 셸(6탭·LNB·사업장 컨텍스트 전환 필터) 골격 구축
+- [x] `AX-EHS/services/` Cargo Workspace(`ehs-core`, `ehs-master-sync`, `ehs-forms`, `ehs-domain`, `ax-ehs-api`, `ax-ehs-ingest`) 초기화
+- [x] `axedp.ehs` 초기 마이그레이션(`202612140001_init_ehs_schema.sql`) 및 `openapi.yaml` 초안 커밋
+- [x] Keycloak JWT 검증 미들웨어 및 RFC 9457 오류 모델 구현
+- [x] 공통 UI 셸(`apps/ehs-web`, 6탭·LNB·사업장 컨텍스트 전환 필터·`ax-common.js`·Keycloak 단일 로그인) 골격 구축
 
 ### P1. 멀티사이트 코어 및 안전 기본기
 - [ ] MDM(사업장·품목·거래처)·MES(공정·설비)·HRP(부서·사원) Projection 동기화 및 Snapshot Pull 구현

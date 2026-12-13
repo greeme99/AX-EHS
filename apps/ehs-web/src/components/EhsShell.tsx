@@ -1,0 +1,175 @@
+"use client";
+// AX-EHS 공통 3단 셸(GNB·6대 탭바·LNB)과 ax-common.js 훅(STD-UI-00~09)을 제공한다.
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+
+declare global {
+  interface Window {
+    AX_USER?: {
+      name: string;
+      email: string;
+      empNo: string;
+      dept: string;
+      title: string;
+      companyCode: string;
+      plantCode: string;
+      roles: string[];
+    };
+    AX_LOGOUT?: () => Promise<void>;
+    AX_NOTIFICATIONS?: Array<{
+      id: string;
+      kind: string;
+      tag: string;
+      title: string;
+      desc: string;
+      time: string;
+      url: string;
+    }>;
+    AXCommon?: {
+      refreshNotifications?: () => void;
+    };
+  }
+}
+
+const TABS = [
+  { href: "/", label: "EHS 홈", isHome: true },
+  { href: "/safety", label: "안전·보건", isHome: false },
+  { href: "/incidents", label: "사고·CAPA", isHome: false },
+  { href: "/chemicals", label: "화학물질·SDS", isHome: false },
+  { href: "/environment", label: "환경·ESG", isHome: false },
+  { href: "/monitoring", label: "현장 관제·점검", isHome: false },
+];
+
+const SITES = [
+  { code: "ALL", label: "전 사업장 (7곳)" },
+  { code: "P01", label: "P01 국내 1공장 (배터리/ESS)" },
+  { code: "P02", label: "P02 국내 2공장 (의료기기/FPCB)" },
+  { code: "P03", label: "P03 국내 3공장 (수처리 필터)" },
+  { code: "P04", label: "P04 해외 1공장 (중국)" },
+  { code: "P05", label: "P05 해외 2공장 (베트남)" },
+  { code: "P06", label: "P06 해외 3공장 (미국)" },
+  { code: "P07", label: "P07 해외 4공장 (멕시코)" },
+];
+
+export function EhsShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [site, setSite] = useState("P01");
+
+  const activeTab = TABS.find((t) => t.href === pathname) ?? TABS[0];
+
+  useEffect(() => {
+    // P0 스캐폴딩: Keycloak PKCE 연동(REQ-EHS-02) 후 토큰 클레임으로 교체한다.
+    window.AX_USER = {
+      name: "EHS 담당자",
+      email: "ehs@ax.local",
+      empNo: "EHS-001",
+      dept: "환경안전팀",
+      title: "담당",
+      companyCode: "AX",
+      plantCode: site === "ALL" ? "P01" : site,
+      roles: ["ehs:admin"],
+    };
+    window.AX_LOGOUT = async () => {
+      window.location.href = "/login";
+    };
+    window.AX_NOTIFICATIONS = [
+      {
+        id: "ehs-p0-1",
+        kind: "alert",
+        tag: "EHS",
+        title: "AX-EHS P0 스캐폴딩 초기화 완료",
+        desc: "Keycloak ax-ehs-web 프로비저닝 후 실연동 전환 예정",
+        time: "방금",
+        url: "/",
+      },
+    ];
+    window.AXCommon?.refreshNotifications?.();
+  }, [site]);
+
+  if (pathname === "/login") {
+    return <>{children}</>;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* STD-UI-00: GNB 헤더 60px, #111b3d */}
+      <header
+        className="h-[60px] bg-[#111b3d] text-white px-4 flex items-center justify-between"
+        data-ax-current-menu={activeTab.label}
+      >
+        <div className="flex items-center gap-3">
+          <span className="font-bold text-base tracking-tight">AX-EHS</span>
+          <span className="text-xs font-semibold px-2 py-0.5 rounded bg-[#1976d2]">
+            EHS HQ
+          </span>
+          <select
+            aria-label="사업장 선택"
+            value={site}
+            onChange={(e) => setSite(e.target.value)}
+            className="ml-2 text-xs bg-[#1b2a57] text-white border border-[#2e437d] rounded px-2 py-1"
+          >
+            {SITES.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {/* STD-UI-07: ax-common.js 공통 도구(EP 가기, 종 알림, 4대 사용자 메뉴) 삽입 영역 */}
+        <div data-ax-tools className="flex items-center gap-2" />
+      </header>
+
+      {/* STD-UI-00 / STD-UI-03 / STD-UI-05: 메뉴 탭바 52px, #1b2a57, 0.9rem 700, 첫 항목 MES 집 SVG */}
+      <nav className="h-[52px] bg-[#1b2a57] text-white px-4 flex items-center gap-1 overflow-x-auto">
+        {TABS.map((tab) => {
+          const isActive = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              aria-current={isActive ? "page" : undefined}
+              className={`px-3 py-2 rounded text-[0.9rem] font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                isActive ? "bg-[#1976d2] text-white" : "hover:bg-[#233770] text-slate-200"
+              }`}
+            >
+              {tab.isHome ? (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path d="M3 10.5L12 3l9 7.5" />
+                  <path d="M5 9.5V21h14V9.5" />
+                </svg>
+              ) : null}
+              <span>{tab.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="flex flex-1 min-h-0">
+        {/* STD-UI-08: 좌측 사이드바(#1b2a57 머리글) */}
+        <aside className="w-56 border-r border-[var(--ax-border)] bg-[var(--ax-surface)] flex flex-col">
+          <div className="h-10 bg-[#1b2a57] text-white px-3 flex items-center justify-between text-xs font-bold">
+            <span>{activeTab.label}</span>
+          </div>
+          <div className="p-3 text-xs space-y-2">
+            <div className="font-semibold opacity-70">현재 컨텍스트</div>
+            <div className="p-2 rounded bg-[var(--ax-surface-alt)]">
+              회사코드 AX · 사업장 {site}
+            </div>
+          </div>
+        </aside>
+
+        <main className="flex-1 p-6 overflow-auto">{children}</main>
+      </div>
+    </div>
+  );
+}

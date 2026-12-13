@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+/* STD-UI-00 및 STD-UI-04(EIS 시맨틱 다크 팔레트) 토큰 */
+:root {
+  --ax-bg: #f4f6fa;
+  --ax-surface: #ffffff;
+  --ax-surface-alt: #eef2f7;
+  --ax-border: #d8e0ec;
+  --ax-text: #141c2f;
+}
+
+html.ax-dark {
+  --ax-bg: #0f1117;
+  --ax-surface: #1a1d27;
+  --ax-surface-alt: #22263a;
+  --ax-border: #2e3352;
+  --ax-text: #e2e6f0;
+}
+
+body {
+  background-color: var(--ax-bg);
+  color: var(--ax-text);
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
