@@ -1,0 +1,334 @@
+// STD-ARC-13 소비자 4대 불변식(시크릿, 멱등, 이중 키 Upsert, NOOP_STALE) 기반 마스터 이벤트 수신 핸들러다.
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use ehs_core::{events::CloudEvent, problem::ProblemDetail, ApiResponse};
+use ehs_master_sync::{
+    evaluate_sync_guard, verify_internal_secret, EmployeeSyncPayload, ItemSyncPayload,
+    PartnerSyncPayload, PlantSyncPayload, SyncDecision,
+};
+use serde_json::{json, Value};
+use sqlx::{Postgres, Transaction};
+
+use crate::AppState;
+
+fn ensure_internal_secret(state: &AppState, headers: &HeaderMap) -> Result<(), ProblemDetail> {
+    let provided = headers
+        .get("X-Internal-Event-Secret")
+        .and_then(|v| v.to_str().ok());
+    if !verify_internal_secret(&state.internal_event_secret, provided) {
+        return Err(ProblemDetail::unauthorized("Invalid internal event secret."));
+    }
+    Ok(())
+}
+
+async fn is_event_processed(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+) -> Result<bool, ProblemDetail> {
+    let exists: Option<String> = sqlx::query_scalar(
+        "SELECT event_id FROM ehs.processed_events WHERE event_id = $1",
+    )
+    .bind(event_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to check processed_events");
+        ProblemDetail::internal()
+    })?;
+    Ok(exists.is_some())
+}
+
+async fn mark_event_processed(
+    tx: &mut Transaction<'_, Postgres>,
+    event_id: &str,
+    event_type: &str,
+) -> Result<(), ProblemDetail> {
+    sqlx::query(
+        "INSERT INTO ehs.processed_events (event_id, event_type) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(event_id)
+    .bind(event_type)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert processed_events");
+        ProblemDetail::internal()
+    })?;
+    Ok(())
+}
+
+pub async fn handle_mdm_org_updated(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<PlantSyncPayload>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    ensure_internal_secret(&state, &headers)?;
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin tx");
+        ProblemDetail::internal()
+    })?;
+
+    let processed = is_event_processed(&mut tx, &event.id).await?;
+    let current_ver: Option<i64> = sqlx::query_scalar(
+        "SELECT source_version FROM ehs.plant_projections WHERE mdm_plant_id = $1",
+    )
+    .bind(event.data.mdm_plant_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to query plant_projections");
+        ProblemDetail::internal()
+    })?;
+
+    let decision = evaluate_sync_guard(processed, current_ver, event.data.version);
+    if decision == SyncDecision::Apply {
+        sqlx::query(
+            "INSERT INTO ehs.plant_projections (mdm_plant_id, company_code, plant_code, plant_name, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW())
+             ON CONFLICT (mdm_plant_id) DO UPDATE SET
+               company_code = EXCLUDED.company_code,
+               plant_code = EXCLUDED.plant_code,
+               plant_name = EXCLUDED.plant_name,
+               status = EXCLUDED.status,
+               source_version = EXCLUDED.source_version,
+               updated_at = NOW()",
+        )
+        .bind(event.data.mdm_plant_id)
+        .bind(&event.data.company_code)
+        .bind(&event.data.plant_code)
+        .bind(&event.data.plant_name)
+        .bind(&event.data.status)
+        .bind(event.data.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to upsert plant_projections");
+            ProblemDetail::internal()
+        })?;
+        mark_event_processed(&mut tx, &event.id, &event.event_type).await?;
+    }
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit plant sync tx");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "eventId": event.id,
+            "plantCode": event.data.plant_code,
+            "decision": decision
+        }))),
+    ))
+}
+
+pub async fn handle_mdm_item_upserted(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<ItemSyncPayload>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    ensure_internal_secret(&state, &headers)?;
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin tx");
+        ProblemDetail::internal()
+    })?;
+
+    let processed = is_event_processed(&mut tx, &event.id).await?;
+    let current_ver: Option<i64> = sqlx::query_scalar(
+        "SELECT source_version FROM ehs.item_projections WHERE mdm_item_id = $1",
+    )
+    .bind(event.data.mdm_item_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to query item_projections");
+        ProblemDetail::internal()
+    })?;
+
+    let decision = evaluate_sync_guard(processed, current_ver, event.data.version);
+    if decision == SyncDecision::Apply {
+        sqlx::query(
+            "INSERT INTO ehs.item_projections (mdm_item_id, company_code, item_code, item_name, item_type, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+             ON CONFLICT (mdm_item_id) DO UPDATE SET
+               company_code = EXCLUDED.company_code,
+               item_code = EXCLUDED.item_code,
+               item_name = EXCLUDED.item_name,
+               item_type = EXCLUDED.item_type,
+               status = EXCLUDED.status,
+               source_version = EXCLUDED.source_version,
+               updated_at = NOW()",
+        )
+        .bind(event.data.mdm_item_id)
+        .bind(&event.data.company_code)
+        .bind(&event.data.item_code)
+        .bind(&event.data.item_name)
+        .bind(&event.data.item_type)
+        .bind(&event.data.status)
+        .bind(event.data.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to upsert item_projections");
+            ProblemDetail::internal()
+        })?;
+        mark_event_processed(&mut tx, &event.id, &event.event_type).await?;
+    }
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit item sync tx");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "eventId": event.id,
+            "itemCode": event.data.item_code,
+            "decision": decision
+        }))),
+    ))
+}
+
+pub async fn handle_mdm_partner_upserted(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<PartnerSyncPayload>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    ensure_internal_secret(&state, &headers)?;
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin tx");
+        ProblemDetail::internal()
+    })?;
+
+    let processed = is_event_processed(&mut tx, &event.id).await?;
+    let current_ver: Option<i64> = sqlx::query_scalar(
+        "SELECT source_version FROM ehs.partner_projections WHERE mdm_partner_id = $1",
+    )
+    .bind(event.data.mdm_partner_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to query partner_projections");
+        ProblemDetail::internal()
+    })?;
+
+    let decision = evaluate_sync_guard(processed, current_ver, event.data.version);
+    if decision == SyncDecision::Apply {
+        sqlx::query(
+            "INSERT INTO ehs.partner_projections (mdm_partner_id, company_code, partner_code, partner_name, partner_role, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+             ON CONFLICT (mdm_partner_id) DO UPDATE SET
+               company_code = EXCLUDED.company_code,
+               partner_code = EXCLUDED.partner_code,
+               partner_name = EXCLUDED.partner_name,
+               partner_role = EXCLUDED.partner_role,
+               status = EXCLUDED.status,
+               source_version = EXCLUDED.source_version,
+               updated_at = NOW()",
+        )
+        .bind(event.data.mdm_partner_id)
+        .bind(&event.data.company_code)
+        .bind(&event.data.partner_code)
+        .bind(&event.data.partner_name)
+        .bind(&event.data.partner_role)
+        .bind(&event.data.status)
+        .bind(event.data.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to upsert partner_projections");
+            ProblemDetail::internal()
+        })?;
+        mark_event_processed(&mut tx, &event.id, &event.event_type).await?;
+    }
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit partner sync tx");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "eventId": event.id,
+            "partnerCode": event.data.partner_code,
+            "decision": decision
+        }))),
+    ))
+}
+
+pub async fn handle_hrp_employee_synced(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<EmployeeSyncPayload>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    ensure_internal_secret(&state, &headers)?;
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin tx");
+        ProblemDetail::internal()
+    })?;
+
+    let processed = is_event_processed(&mut tx, &event.id).await?;
+    let current_ver: Option<i64> = sqlx::query_scalar(
+        "SELECT source_version FROM ehs.employee_projections WHERE emp_no = $1",
+    )
+    .bind(&event.data.emp_no)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to query employee_projections");
+        ProblemDetail::internal()
+    })?;
+
+    let decision = evaluate_sync_guard(processed, current_ver, event.data.version);
+    if decision == SyncDecision::Apply {
+        sqlx::query(
+            "INSERT INTO ehs.employee_projections (emp_no, company_code, plant_code, dept_code, keycloak_user_id, full_name, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+             ON CONFLICT (emp_no) DO UPDATE SET
+               company_code = EXCLUDED.company_code,
+               plant_code = EXCLUDED.plant_code,
+               dept_code = EXCLUDED.dept_code,
+               keycloak_user_id = EXCLUDED.keycloak_user_id,
+               full_name = EXCLUDED.full_name,
+               status = EXCLUDED.status,
+               source_version = EXCLUDED.source_version,
+               updated_at = NOW()",
+        )
+        .bind(&event.data.emp_no)
+        .bind(&event.data.company_code)
+        .bind(&event.data.plant_code)
+        .bind(&event.data.dept_code)
+        .bind(&event.data.keycloak_user_id)
+        .bind(&event.data.full_name)
+        .bind(&event.data.status)
+        .bind(event.data.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to upsert employee_projections");
+            ProblemDetail::internal()
+        })?;
+        mark_event_processed(&mut tx, &event.id, &event.event_type).await?;
+    }
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit employee sync tx");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "eventId": event.id,
+            "empNo": event.data.emp_no,
+            "decision": decision
+        }))),
+    ))
+}

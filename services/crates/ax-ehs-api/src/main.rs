@@ -1,24 +1,27 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod safety;
+mod sync;
+
 use std::net::SocketAddr;
 
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     routing::{get, post},
     Json, Router,
 };
-use ehs_core::{auth::JwtVerifier, events::CloudEvent, problem::ProblemDetail, ApiResponse};
-use ehs_domain::{BusinessUnitType, SiteProfile};
-use ehs_master_sync::{evaluate_sync_guard, verify_internal_secret, PlantSyncPayload};
+use ehs_core::{auth::JwtVerifier, problem::ProblemDetail, ApiResponse};
 use serde_json::{json, Value};
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Clone)]
-struct AppState {
-    jwt: JwtVerifier,
-    internal_event_secret: String,
+pub struct AppState {
+    pub db: PgPool,
+    pub jwt: JwtVerifier,
+    pub internal_event_secret: String,
 }
 
 #[tokio::main]
@@ -30,6 +33,8 @@ async fn main() {
         .json()
         .init();
 
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set (STD-ARC-12 PostgreSQL required)");
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -40,7 +45,14 @@ async fn main() {
     let internal_event_secret = std::env::var("INTERNAL_EVENT_SECRET")
         .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
 
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await
+        .expect("failed to connect to PostgreSQL");
+
     let state = AppState {
+        db,
         jwt: JwtVerifier::new(issuer, audience),
         internal_event_secret,
     };
@@ -57,92 +69,69 @@ async fn main() {
         .expect("AX-EHS API server error");
 }
 
-fn build_router(state: AppState) -> Router {
+pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health/ready", get(health_ready))
-        .route("/api/v1/ehs/sites", get(list_sites))
+        .route("/api/v1/ehs/sites", get(safety::list_sites))
+        .route(
+            "/api/v1/ehs/risk-assessments",
+            get(safety::list_risk_assessments).post(safety::create_risk_assessment),
+        )
+        .route(
+            "/api/v1/ehs/tbm",
+            get(safety::list_tbm).post(safety::create_tbm),
+        )
+        .route(
+            "/api/v1/ehs/incidents",
+            get(safety::list_incidents).post(safety::create_incident),
+        )
+        .route(
+            "/api/v1/ehs/incidents/:id/capas",
+            get(safety::list_capas).post(safety::create_capa),
+        )
         .route(
             "/api/v1/internal/events/mdm-org-updated",
-            post(handle_mdm_org_updated),
+            post(sync::handle_mdm_org_updated),
+        )
+        .route(
+            "/api/v1/internal/events/mdm-item-upserted",
+            post(sync::handle_mdm_item_upserted),
+        )
+        .route(
+            "/api/v1/internal/events/mdm-partner-upserted",
+            post(sync::handle_mdm_partner_upserted),
+        )
+        .route(
+            "/api/v1/internal/events/hrp-employee-synced",
+            post(sync::handle_hrp_employee_synced),
         )
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
-async fn health_ready() -> Json<ApiResponse<Value>> {
-    Json(ApiResponse::ok(json!({
-        "service": "ax-ehs-api",
-        "status": "READY",
-        "schema": "axedp.ehs"
-    })))
-}
-
-async fn list_sites(
+async fn health_ready(
     State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<ApiResponse<Vec<SiteProfile>>>, ProblemDetail> {
-    let user = state
-        .jwt
-        .verify_headers(
-            &headers,
-            &[
-                "ehs:admin",
-                "ehs:site_manager",
-                "ehs:safety_officer",
-                "ehs:env_officer",
-                "ehs:inspector",
-                "platform:executive",
-            ],
-        )
-        .await?;
-
-    // P0 골격 응답: P1에서 PostgreSQL ehs.site_profiles 조회(sqlx::query.bind)로 전환한다.
-    let company = user.company_code_or_default().to_string();
-    let sample = vec![SiteProfile {
-        company_code: company,
-        plant_code: "P01".to_string(),
-        country_code: "KR".to_string(),
-        regulatory_regime: "KR_SAPA".to_string(),
-        timezone: "Asia/Seoul".to_string(),
-        business_unit: BusinessUnitType::BatteryEss,
-    }];
-    Ok(Json(ApiResponse::ok(sample)))
-}
-
-async fn handle_mdm_org_updated(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(event): Json<CloudEvent<PlantSyncPayload>>,
 ) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
-    let provided = headers
-        .get("X-Internal-Event-Secret")
-        .and_then(|v| v.to_str().ok());
-    if !verify_internal_secret(&state.internal_event_secret, provided) {
-        return Err(ProblemDetail::unauthorized("Invalid internal event secret."));
-    }
+    sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.db)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "database health check failed");
+            ProblemDetail::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "db-unavailable",
+                "Service Unavailable",
+                "Database connection check failed.",
+            )
+        })?;
 
-    // P0 골격: P1에서 ehs.processed_events + ehs.plant_projections 트랜잭션 Upsert로 연결한다.
-    let decision = evaluate_sync_guard(false, None, event.data.version);
     Ok((
         StatusCode::OK,
         Json(ApiResponse::ok(json!({
-            "eventId": event.id,
-            "plantCode": event.data.plant_code,
-            "decision": decision
+            "service": "ax-ehs-api",
+            "status": "READY",
+            "schema": "axedp.ehs"
         }))),
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn health_endpoint_returns_ready() {
-        let resp = health_ready().await;
-        assert!(resp.0.success);
-        assert_eq!(resp.0.data["service"], "ax-ehs-api");
-        assert_eq!(resp.0.data["schema"], "axedp.ehs");
-    }
 }

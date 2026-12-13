@@ -37,6 +37,33 @@ pub struct ItemSyncPayload {
     pub version: i64,
 }
 
+/// MDM 거래처 동기화 페이로드 (`com.ax.mdm.partner.{created,updated}.v1`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartnerSyncPayload {
+    pub mdm_partner_id: Uuid,
+    pub company_code: String,
+    pub partner_code: String,
+    pub partner_name: String,
+    pub partner_role: String,
+    pub status: String,
+    pub version: i64,
+}
+
+/// HRP 사원 동기화 페이로드 (`com.ax.hrp.employee.synced.v1`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmployeeSyncPayload {
+    pub emp_no: String,
+    pub company_code: String,
+    pub plant_code: Option<String>,
+    pub dept_code: Option<String>,
+    pub keycloak_user_id: Option<String>,
+    pub full_name: String,
+    pub status: String,
+    pub version: i64,
+}
+
 /// 내부 이벤트 공유 시크릿(`X-Internal-Event-Secret`)을 상수 시간 유사 방식으로 비교한다.
 pub fn verify_internal_secret(expected: &str, provided: Option<&str>) -> bool {
     match provided {

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 0.1.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수)
+  version: 0.2.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, P1 확장)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -34,43 +34,129 @@ components:
         businessUnit:
           type: string
           enum: [BATTERY_ESS, MEDICAL_FPCB, WATER_FILTER, GENERAL]
+    CreateRiskAssessmentRequest:
+      type: object
+      required: [plantCode, title, hazardFactor, likelihood, severity, mitigationPlan]
+      properties:
+        plantCode: { type: string }
+        workCenterCode: { type: string }
+        machineCode: { type: string }
+        title: { type: string }
+        hazardFactor: { type: string }
+        likelihood: { type: integer, minimum: 1, maximum: 5 }
+        severity: { type: integer, minimum: 1, maximum: 5 }
+        mitigationPlan: { type: string }
+    CreateTbmRequest:
+      type: object
+      required: [plantCode, meetingDate, topic, keyHazards, attendeeCount]
+      properties:
+        plantCode: { type: string }
+        workCenterCode: { type: string }
+        meetingDate: { type: string, format: date }
+        topic: { type: string }
+        keyHazards: { type: string }
+        attendeeCount: { type: integer, minimum: 1 }
+    CreateIncidentRequest:
+      type: object
+      required: [plantCode, incidentType, isSerious, title, description, occurredAt]
+      properties:
+        plantCode: { type: string }
+        incidentType: { type: string, enum: [ACCIDENT, NEAR_MISS] }
+        isSerious: { type: boolean }
+        title: { type: string }
+        description: { type: string }
+        occurredAt: { type: string, format: date-time }
+        locationDetail: { type: string }
+    CreateCapaRequest:
+      type: object
+      required: [actionTitle, ownerEmpNo, dueDate]
+      properties:
+        actionTitle: { type: string }
+        ownerEmpNo: { type: string }
+        dueDate: { type: string, format: date }
 paths:
   /api/v1/health/ready:
     get:
-      summary: 서비스 준비 상태 점검
+      summary: 서비스 및 PostgreSQL 연결 준비 상태 점검
       responses:
-        "200":
-          description: Ready
+        "200": { description: Ready }
+        "503": { description: DB unavailable }
   /api/v1/ehs/sites:
     get:
       summary: 7개 제조사업장 EHS 프로파일 목록 조회
-      security:
-        - bearerAuth: []
-      x-required-roles:
-        - ehs:admin
-        - ehs:site_manager
-        - ehs:safety_officer
-        - ehs:env_officer
-        - ehs:inspector
-        - platform:executive
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:env_officer, ehs:inspector, platform:executive]
       responses:
-        "200":
-          description: 사업장 프로파일 목록
-        "401":
-          description: 인증 실패 (RFC 9457)
-        "403":
-          description: 권한 부족 (RFC 9457)
+        "200": { description: 사업장 프로파일 목록 }
+  /api/v1/ehs/risk-assessments:
+    get:
+      summary: 공정별 위험성 평가 목록 조회 (plantCode 필터 지원)
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:inspector, platform:executive]
+      responses:
+        "200": { description: 위험성 평가 목록 }
+    post:
+      summary: 위험성 평가 신규 등록
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer]
+      responses:
+        "201": { description: 등록 완료 }
+  /api/v1/ehs/tbm:
+    get:
+      summary: 일일 작업전회의(TBM) 목록 조회
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:inspector, platform:executive]
+      responses:
+        "200": { description: TBM 목록 }
+    post:
+      summary: 일일 TBM 기록 등록
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:inspector]
+      responses:
+        "201": { description: 등록 완료 }
+  /api/v1/ehs/incidents:
+    get:
+      summary: 사고·아차사고 목록 조회
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:env_officer, ehs:inspector, platform:executive]
+      responses:
+        "200": { description: 사고 목록 }
+    post:
+      summary: 사고·아차사고 신고 등록 (Outbox com.ax.ehs.incident.reported.v1 발행)
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:env_officer, ehs:inspector]
+      responses:
+        "201": { description: 신고 완료 }
+  /api/v1/ehs/incidents/{id}/capas:
+    get:
+      summary: 특정 사고의 CAPA 시정조치 목록 조회
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer, ehs:inspector, platform:executive]
+      responses:
+        "200": { description: CAPA 목록 }
+    post:
+      summary: CAPA 시정조치 신규 할당
+      security: [{ bearerAuth: [] }]
+      x-required-roles: [ehs:admin, ehs:site_manager, ehs:safety_officer]
+      responses:
+        "201": { description: 할당 완료 }
   /api/v1/internal/events/mdm-org-updated:
     post:
       summary: MDM 사업장 변경 CloudEvents 내부 수신 (STD-ARC-13)
-      parameters:
-        - name: X-Internal-Event-Secret
-          in: header
-          required: true
-          schema:
-            type: string
       responses:
-        "200":
-          description: 처리 결과 (APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE)
-        "401":
-          description: 내부 시크릿 불일치
+        "200": { description: APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE }
+  /api/v1/internal/events/mdm-item-upserted:
+    post:
+      summary: MDM 품목 생성·수정 CloudEvents 내부 수신 (STD-ARC-13)
+      responses:
+        "200": { description: APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE }
+  /api/v1/internal/events/mdm-partner-upserted:
+    post:
+      summary: MDM 거래처 생성·수정 CloudEvents 내부 수신 (STD-ARC-13)
+      responses:
+        "200": { description: APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE }
+  /api/v1/internal/events/hrp-employee-synced:
+    post:
+      summary: HRP 사원 동기화 CloudEvents 내부 수신 (STD-ARC-13)
+      responses:
+        "200": { description: APPLY / NOOP_DUPLICATE_EVENT / NOOP_STALE }

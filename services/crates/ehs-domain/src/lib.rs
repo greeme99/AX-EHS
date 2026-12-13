@@ -49,6 +49,16 @@ impl PermitStatus {
     }
 }
 
+/// 위험성 평가 점수(1~25)에 따른 위험 등급을 산정한다.
+pub fn risk_grade(likelihood: i16, severity: i16) -> &'static str {
+    let score = likelihood.saturating_mul(severity);
+    match score {
+        15..=25 => "HIGH",
+        8..=14 => "MEDIUM",
+        _ => "LOW",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,5 +70,12 @@ mod tests {
         assert!(PermitStatus::Approved.can_transition_to(PermitStatus::Closed));
         assert!(!PermitStatus::Draft.can_transition_to(PermitStatus::Approved));
         assert!(!PermitStatus::Closed.can_transition_to(PermitStatus::Draft));
+    }
+
+    #[test]
+    fn risk_grade_classifies_matrix_scores() {
+        assert_eq!(risk_grade(5, 4), "HIGH");
+        assert_eq!(risk_grade(3, 3), "MEDIUM");
+        assert_eq!(risk_grade(2, 2), "LOW");
     }
 }

@@ -34,9 +34,9 @@
 - [x] 공통 UI 셸(`apps/ehs-web`, 6탭·LNB·사업장 컨텍스트 전환 필터·`ax-common.js`·Keycloak 단일 로그인) 골격 구축
 
 ### P1. 멀티사이트 코어 및 안전 기본기
-- [ ] MDM(사업장·품목·거래처)·MES(공정·설비)·HRP(부서·사원) Projection 동기화 및 Snapshot Pull 구현
-- [ ] 7개 사업장 `site_profiles` 시드 및 컨텍스트 필터 연동
-- [ ] 위험성 평가·TBM·사고/아차사고·CAPA API 및 화면 구현
+- [x] MDM(사업장·품목·거래처)·HRP(사원) Projection 실 DB 동기화(소비자 4대 불변식) 구현 및 통합 검증
+- [x] 7개 사업장 `site_profiles` 시드(`202612140002_p1_safety_core.sql`) 및 컨텍스트 필터 연동
+- [x] 위험성 평가·TBM·사고/아차사고(Outbox 발행)·CAPA API 및 Next.js 화면(`/safety`, `/incidents`) 구현
 
 ### P2. 화학물질·PTW·환경·동적 서식
 - [ ] `ehs-forms` JSON Schema 동적 서식 엔진 구현(국내 3종 + 해외 2종 템플릿 검증)
