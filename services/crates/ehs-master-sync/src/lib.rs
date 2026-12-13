@@ -12,15 +12,30 @@ pub enum SyncDecision {
     NoopStale,
 }
 
+fn default_version() -> i64 {
+    1
+}
+
+fn default_active() -> String {
+    "ACTIVE".to_string()
+}
+
 /// MDM 사업장 동기화 페이로드 (`com.ax.mdm.org.updated.v1`).
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlantSyncPayload {
-    pub mdm_plant_id: Uuid,
+    #[serde(default)]
+    pub mdm_plant_id: Option<Uuid>,
+    #[serde(default)]
+    pub entity: Option<String>,
     pub company_code: String,
-    pub plant_code: String,
+    #[serde(default)]
+    pub plant_code: Option<String>,
+    #[serde(alias = "name")]
     pub plant_name: String,
+    #[serde(default = "default_active")]
     pub status: String,
+    #[serde(default = "default_version")]
     pub version: i64,
 }
 
@@ -28,26 +43,55 @@ pub struct PlantSyncPayload {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemSyncPayload {
+    #[serde(alias = "id")]
     pub mdm_item_id: Uuid,
     pub company_code: String,
     pub item_code: String,
     pub item_name: String,
     pub item_type: String,
+    #[serde(default = "default_active")]
     pub status: String,
+    #[serde(default = "default_version")]
     pub version: i64,
+}
+
+/// MDM 거래처 역할 항목 (`roles[].role`).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct PartnerRoleEntry {
+    pub role: String,
 }
 
 /// MDM 거래처 동기화 페이로드 (`com.ax.mdm.partner.{created,updated}.v1`).
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartnerSyncPayload {
+    #[serde(alias = "id")]
     pub mdm_partner_id: Uuid,
     pub company_code: String,
     pub partner_code: String,
     pub partner_name: String,
-    pub partner_role: String,
+    #[serde(default)]
+    pub partner_role: Option<String>,
+    #[serde(default)]
+    pub roles: Vec<PartnerRoleEntry>,
+    #[serde(default = "default_active")]
     pub status: String,
+    #[serde(default = "default_version")]
     pub version: i64,
+}
+
+impl PartnerSyncPayload {
+    /// 단일 `partnerRole` 또는 `roles[]` 배열에서 대표 거래처 역할을 추출한다.
+    pub fn resolved_role(&self) -> String {
+        if let Some(role) = self.partner_role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            return role.to_string();
+        }
+        self.roles
+            .first()
+            .map(|r| r.role.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "BOTH".to_string())
+    }
 }
 
 /// HRP 사원 동기화 페이로드 (`com.ax.hrp.employee.synced.v1`).
@@ -59,8 +103,11 @@ pub struct EmployeeSyncPayload {
     pub plant_code: Option<String>,
     pub dept_code: Option<String>,
     pub keycloak_user_id: Option<String>,
+    #[serde(alias = "name")]
     pub full_name: String,
+    #[serde(default = "default_active")]
     pub status: String,
+    #[serde(default = "default_version")]
     pub version: i64,
 }
 

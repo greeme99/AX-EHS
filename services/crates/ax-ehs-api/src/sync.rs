@@ -12,6 +12,7 @@ use ehs_master_sync::{
 };
 use serde_json::{json, Value};
 use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 use crate::AppState;
 
@@ -73,10 +74,42 @@ pub async fn handle_mdm_org_updated(
     })?;
 
     let processed = is_event_processed(&mut tx, &event.id).await?;
+    let Some(plant_code) = event
+        .data
+        .plant_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        if !processed {
+            mark_event_processed(&mut tx, &event.id, &event.event_type).await?;
+        }
+        tx.commit().await.map_err(|e| {
+            tracing::error!(error = %e, "failed to commit company org sync tx");
+            ProblemDetail::internal()
+        })?;
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::ok(json!({
+                "eventId": event.id,
+                "entity": event.data.entity.as_deref().unwrap_or("COMPANY"),
+                "decision": "NOOP_COMPANY_ENTITY"
+            }))),
+        ));
+    };
+
+    let plant_id = event.data.mdm_plant_id.unwrap_or_else(|| {
+        Uuid::new_v5(
+            &Uuid::NAMESPACE_DNS,
+            format!("ax-mdm-plant-{}-{}", event.data.company_code, plant_code).as_bytes(),
+        )
+    });
+
     let current_ver: Option<i64> = sqlx::query_scalar(
-        "SELECT source_version FROM ehs.plant_projections WHERE mdm_plant_id = $1",
+        "SELECT source_version FROM ehs.plant_projections WHERE company_code = $1 AND plant_code = $2",
     )
-    .bind(event.data.mdm_plant_id)
+    .bind(&event.data.company_code)
+    .bind(plant_code)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|e| {
@@ -89,17 +122,16 @@ pub async fn handle_mdm_org_updated(
         sqlx::query(
             "INSERT INTO ehs.plant_projections (mdm_plant_id, company_code, plant_code, plant_name, status, source_version, updated_at)
              VALUES ($1, $2, $3, $4, $5, $6, NOW())
-             ON CONFLICT (mdm_plant_id) DO UPDATE SET
-               company_code = EXCLUDED.company_code,
-               plant_code = EXCLUDED.plant_code,
+             ON CONFLICT (company_code, plant_code) DO UPDATE SET
+               mdm_plant_id = EXCLUDED.mdm_plant_id,
                plant_name = EXCLUDED.plant_name,
                status = EXCLUDED.status,
                source_version = EXCLUDED.source_version,
                updated_at = NOW()",
         )
-        .bind(event.data.mdm_plant_id)
+        .bind(plant_id)
         .bind(&event.data.company_code)
-        .bind(&event.data.plant_code)
+        .bind(plant_code)
         .bind(&event.data.plant_name)
         .bind(&event.data.status)
         .bind(event.data.version)
@@ -121,7 +153,7 @@ pub async fn handle_mdm_org_updated(
         StatusCode::OK,
         Json(ApiResponse::ok(json!({
             "eventId": event.id,
-            "plantCode": event.data.plant_code,
+            "plantCode": plant_code,
             "decision": decision
         }))),
     ))
@@ -219,6 +251,7 @@ pub async fn handle_mdm_partner_upserted(
     })?;
 
     let decision = evaluate_sync_guard(processed, current_ver, event.data.version);
+    let partner_role = event.data.resolved_role();
     if decision == SyncDecision::Apply {
         sqlx::query(
             "INSERT INTO ehs.partner_projections (mdm_partner_id, company_code, partner_code, partner_name, partner_role, status, source_version, updated_at)
@@ -236,7 +269,7 @@ pub async fn handle_mdm_partner_upserted(
         .bind(&event.data.company_code)
         .bind(&event.data.partner_code)
         .bind(&event.data.partner_name)
-        .bind(&event.data.partner_role)
+        .bind(&partner_role)
         .bind(&event.data.status)
         .bind(event.data.version)
         .execute(&mut *tx)
