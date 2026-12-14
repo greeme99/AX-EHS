@@ -26,6 +26,7 @@ pub struct AppState {
     pub db: PgPool,
     pub jwt: JwtVerifier,
     pub internal_event_secret: String,
+    pub mdm_base_url: String,
     pub http: reqwest::Client,
     pub outbox: outbox::OutboxRelayConfig,
 }
@@ -50,6 +51,8 @@ async fn main() {
     let audience = std::env::var("OIDC_AUDIENCE").ok().filter(|s| !s.is_empty());
     let internal_event_secret = std::env::var("INTERNAL_EVENT_SECRET")
         .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
+    let mdm_base_url =
+        std::env::var("MDM_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:4010".to_string());
     let archive_url = std::env::var("ARCHIVE_URL").ok().filter(|s| !s.is_empty());
     let relay_map = outbox::parse_relay_map(std::env::var("EHS_RELAY_MAP").ok().as_deref());
     let poll_secs: u64 = std::env::var("OUTBOX_POLL_SECS")
@@ -74,6 +77,7 @@ async fn main() {
         db,
         jwt: JwtVerifier::new(issuer, audience),
         internal_event_secret,
+        mdm_base_url,
         http: reqwest::Client::new(),
         outbox: outbox_cfg,
     };
@@ -151,6 +155,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/internal/outbox/dispatch",
             post(outbox::handle_dispatch_outbox),
+        )
+        .route(
+            "/api/v1/internal/sync/bootstrap",
+            post(sync::handle_mdm_snapshot_bootstrap),
         )
         .route(
             "/api/v1/internal/events/mdm-org-updated",

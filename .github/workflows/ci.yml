@@ -1,0 +1,37 @@
+name: AX-EHS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust-workspace:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  ehs-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ehs-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/ehs-web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build

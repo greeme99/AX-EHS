@@ -10,11 +10,29 @@ use ehs_master_sync::{
     evaluate_sync_guard, verify_internal_secret, EmployeeSyncPayload, ItemSyncPayload,
     PartnerSyncPayload, PlantSyncPayload, SyncDecision,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::AppState;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MdmSnapshotEnvelope {
+    data: MdmSnapshotData,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct MdmSnapshotData {
+    #[serde(default)]
+    plants: Vec<PlantSyncPayload>,
+    #[serde(default)]
+    items: Vec<ItemSyncPayload>,
+    #[serde(default)]
+    partners: Vec<PartnerSyncPayload>,
+}
 
 fn ensure_internal_secret(state: &AppState, headers: &HeaderMap) -> Result<(), ProblemDetail> {
     let provided = headers
@@ -362,6 +380,117 @@ pub async fn handle_hrp_employee_synced(
             "eventId": event.id,
             "empNo": event.data.emp_no,
             "decision": decision
+        }))),
+    ))
+}
+
+/// STD-ARC-13 Pull 부트스트랩: MDM snapshot API에서 사업장·품목·거래처를 일괄 동기화한다.
+pub async fn handle_mdm_snapshot_bootstrap(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    ensure_internal_secret(&state, &headers)?;
+    let url = format!(
+        "{}/api/v1/mdm/snapshot?companyCode=AX",
+        state.mdm_base_url.trim_end_matches('/')
+    );
+    let mut req = state.http.get(&url);
+    if let Some(auth) = headers.get(axum::http::header::AUTHORIZATION) {
+        req = req.header(axum::http::header::AUTHORIZATION, auth);
+    }
+    let resp = req
+        .header("X-Internal-Event-Secret", &state.internal_event_secret)
+        .send()
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %url, "failed to reach MDM snapshot endpoint");
+            ProblemDetail::internal()
+        })?;
+    if !resp.status().is_success() {
+        return Err(ProblemDetail::bad_request(format!(
+            "MDM snapshot returned HTTP {}.",
+            resp.status().as_u16()
+        )));
+    }
+    let snap: MdmSnapshotEnvelope = resp.json().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to decode MDM snapshot payload");
+        ProblemDetail::internal()
+    })?;
+
+    let mut tx = state.db.begin().await.map_err(|_| ProblemDetail::internal())?;
+    let mut plants_synced = 0usize;
+    for p in &snap.data.plants {
+        let Some(plant_code) = p.plant_code.as_deref() else {
+            continue;
+        };
+        let plant_id = p.mdm_plant_id.unwrap_or_else(Uuid::new_v4);
+        sqlx::query(
+            "INSERT INTO ehs.plant_projections (mdm_plant_id, company_code, plant_code, plant_name, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, NOW())
+             ON CONFLICT (company_code, plant_code) DO UPDATE SET
+               plant_name = EXCLUDED.plant_name, status = EXCLUDED.status,
+               source_version = GREATEST(ehs.plant_projections.source_version, EXCLUDED.source_version),
+               updated_at = NOW()",
+        )
+        .bind(plant_id)
+        .bind(&p.company_code)
+        .bind(plant_code)
+        .bind(&p.plant_name)
+        .bind(&p.status)
+        .bind(p.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+        plants_synced += 1;
+    }
+    for it in &snap.data.items {
+        sqlx::query(
+            "INSERT INTO ehs.item_projections (mdm_item_id, company_code, item_code, item_name, item_type, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+             ON CONFLICT (mdm_item_id) DO UPDATE SET
+               item_name = EXCLUDED.item_name, item_type = EXCLUDED.item_type, status = EXCLUDED.status,
+               source_version = GREATEST(ehs.item_projections.source_version, EXCLUDED.source_version),
+               updated_at = NOW()",
+        )
+        .bind(it.mdm_item_id)
+        .bind(&it.company_code)
+        .bind(&it.item_code)
+        .bind(&it.item_name)
+        .bind(&it.item_type)
+        .bind(&it.status)
+        .bind(it.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+    }
+    for pt in &snap.data.partners {
+        sqlx::query(
+            "INSERT INTO ehs.partner_projections (mdm_partner_id, company_code, partner_code, partner_name, partner_role, status, source_version, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+             ON CONFLICT (mdm_partner_id) DO UPDATE SET
+               partner_name = EXCLUDED.partner_name, partner_role = EXCLUDED.partner_role, status = EXCLUDED.status,
+               source_version = GREATEST(ehs.partner_projections.source_version, EXCLUDED.source_version),
+               updated_at = NOW()",
+        )
+        .bind(pt.mdm_partner_id)
+        .bind(&pt.company_code)
+        .bind(&pt.partner_code)
+        .bind(&pt.partner_name)
+        .bind(pt.resolved_role())
+        .bind(&pt.status)
+        .bind(pt.version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+    }
+    tx.commit().await.map_err(|_| ProblemDetail::internal())?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "plantsSynced": plants_synced,
+            "itemsSynced": snap.data.items.len(),
+            "partnersSynced": snap.data.partners.len()
         }))),
     ))
 }

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 0.5.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, P4A ESG·KPI·Outbox 확장)
+  version: 0.6.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, MDM Snapshot Pull 포함)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -275,3 +275,8 @@ paths:
       summary: PENDING 상태의 ehs.outbox_events를 Archive 및 EIS/구독자로 즉시 릴레이
       responses:
         "200": { description: 릴레이 처리 결과 (published / failed 건수) }
+  /api/v1/internal/sync/bootstrap:
+    post:
+      summary: STD-ARC-13 MDM Snapshot Pull 부트스트랩 일괄 동기화
+      responses:
+        "200": { description: 사업장·품목·거래처 동기화 건수 }
