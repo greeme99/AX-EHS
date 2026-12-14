@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { getAuthUser, logoutKeycloak } from "@/lib/auth";
 
 declare global {
   interface Window {
@@ -56,39 +57,65 @@ const SITES = [
 export function EhsShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [site, setSite] = useState("P01");
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   const activeTab = TABS.find((t) => t.href === pathname) ?? TABS[0];
 
   useEffect(() => {
-    // P0 스캐폴딩: Keycloak PKCE 연동(REQ-EHS-02) 후 토큰 클레임으로 교체한다.
-    window.AX_USER = {
-      name: "EHS 담당자",
-      email: "ehs@ax.local",
-      empNo: "EHS-001",
-      dept: "환경안전팀",
-      title: "담당",
-      companyCode: "AX",
-      plantCode: site === "ALL" ? "P01" : site,
-      roles: ["ehs:admin"],
-    };
+    const savedSite = sessionStorage.getItem("ehs_selected_site");
+    if (savedSite) setSite(savedSite);
+  }, []);
+
+  const handleSiteChange = (nextSite: string) => {
+    setSite(nextSite);
+    sessionStorage.setItem("ehs_selected_site", nextSite);
+    window.dispatchEvent(new CustomEvent("ehs-site-change", { detail: nextSite }));
+  };
+
+  useEffect(() => {
+    const authUser = getAuthUser();
+    setIsAuthenticated(Boolean(authUser));
+    window.AX_USER = authUser
+      ? {
+          name: authUser.name,
+          email: authUser.email,
+          empNo: authUser.empNo,
+          dept: authUser.dept,
+          title: authUser.title,
+          companyCode: authUser.companyCode,
+          plantCode: site === "ALL" ? authUser.plantCode : site,
+          roles: authUser.roles,
+        }
+      : {
+          name: "EHS 미리보기",
+          email: "ehs@ax.local",
+          empNo: "EHS-001",
+          dept: "환경안전팀",
+          title: "담당",
+          companyCode: "AX",
+          plantCode: site === "ALL" ? "P01" : site,
+          roles: ["ehs:admin"],
+        };
     window.AX_LOGOUT = async () => {
-      window.location.href = "/login";
+      await logoutKeycloak();
     };
     window.AX_NOTIFICATIONS = [
       {
-        id: "ehs-p0-1",
+        id: "ehs-live-1",
         kind: "alert",
         tag: "EHS",
-        title: "AX-EHS P0 스캐폴딩 초기화 완료",
-        desc: "Keycloak ax-ehs-web 프로비저닝 후 실연동 전환 예정",
+        title: authUser ? "Keycloak SSO 연결됨" : "미인증 미리보기 모드",
+        desc: authUser
+          ? `${authUser.name} (${authUser.companyCode}/${site})`
+          : "로그인 시 :4150 실 DB API와 동기화됩니다.",
         time: "방금",
-        url: "/",
+        url: authUser ? "/" : "/login",
       },
     ];
     window.AXCommon?.refreshNotifications?.();
   }, [site]);
 
-  if (pathname === "/login") {
+  if (pathname === "/login" || pathname === "/auth/callback") {
     return <>{children}</>;
   }
 
@@ -107,7 +134,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
           <select
             aria-label="사업장 선택"
             value={site}
-            onChange={(e) => setSite(e.target.value)}
+            onChange={(e) => handleSiteChange(e.target.value)}
             className="ml-2 text-xs bg-[#1b2a57] text-white border border-[#2e437d] rounded px-2 py-1"
           >
             {SITES.map((s) => (
@@ -165,6 +192,14 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
             <div className="p-2 rounded bg-[var(--ax-surface-alt)]">
               회사코드 AX · 사업장 {site}
             </div>
+            {!isAuthenticated ? (
+              <Link
+                href="/login"
+                className="block text-center py-1.5 px-2 rounded bg-[#1976d2] text-white font-semibold"
+              >
+                SSO 로그인
+              </Link>
+            ) : null}
           </div>
         </aside>
 

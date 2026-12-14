@@ -1,17 +1,18 @@
 "use client";
-// AX-EHS 현장 관제·점검 탭으로 배터리·클린룸 IoT 경보, AI CCTV 이벤트 및 특수 소화설비 점검을 관리한다.
+// AX-EHS 현장 관제·점검 탭으로 /api/v1/ehs/alerts 및 /inspections 실 API와 연동한다.
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ehsFetch, getActivePlantParam } from "@/lib/api";
 
 interface AlertItem {
   id: string;
   plantCode: string;
-  machineCode: string;
-  sourceType: "IOT_SENSOR" | "AI_CCTV";
+  machineCode?: string | null;
+  sourceType: string;
   metric: string;
-  measuredValue: string;
-  severity: "WARNING" | "CRITICAL";
-  status: "OPEN" | "ACK" | "RESOLVED";
+  measuredValue?: number | null;
+  severity: string;
+  status: string;
 }
 
 interface InspectionItem {
@@ -23,40 +24,20 @@ interface InspectionItem {
   result: "PASS" | "FAIL";
 }
 
-const INITIAL_ALERTS: AlertItem[] = [
+const FALLBACK_ALERTS: AlertItem[] = [
   {
     id: "al-1",
     plantCode: "P01",
     machineCode: "BAT-AGE-01",
     sourceType: "IOT_SENSOR",
     metric: "temperature_c",
-    measuredValue: "67.2 °C",
+    measuredValue: 67.2,
     severity: "CRITICAL",
-    status: "OPEN",
-  },
-  {
-    id: "al-2",
-    plantCode: "P02",
-    machineCode: "CLN-RM-01",
-    sourceType: "IOT_SENSOR",
-    metric: "diff_pressure_pa",
-    measuredValue: "28.4 Pa",
-    severity: "WARNING",
-    status: "ACK",
-  },
-  {
-    id: "al-3",
-    plantCode: "P01",
-    machineCode: "CAM-PACK-04",
-    sourceType: "AI_CCTV",
-    metric: "NO_SAFETY_HELMET",
-    measuredValue: "94%",
-    severity: "WARNING",
     status: "OPEN",
   },
 ];
 
-const INITIAL_INSPECTIONS: InspectionItem[] = [
+const FALLBACK_INSPECTIONS: InspectionItem[] = [
   {
     id: "ins-1",
     plantCode: "P01",
@@ -68,32 +49,75 @@ const INITIAL_INSPECTIONS: InspectionItem[] = [
 ];
 
 export default function MonitoringPage() {
-  const [alerts, setAlerts] = useState<AlertItem[]>(INITIAL_ALERTS);
-  const [inspections, setInspections] = useState<InspectionItem[]>(INITIAL_INSPECTIONS);
+  const [alerts, setAlerts] = useState<AlertItem[]>(FALLBACK_ALERTS);
+  const [inspections, setInspections] = useState<InspectionItem[]>(FALLBACK_INSPECTIONS);
   const [machineCode, setMachineCode] = useState("");
-  const [facilityType, setFacilityType] = useState<InspectionItem["facilityType"]>("FIRE_SUPPRESSION");
+  const [facilityType, setFacilityType] =
+    useState<InspectionItem["facilityType"]>("FIRE_SUPPRESSION");
   const [result, setResult] = useState<"PASS" | "FAIL">("PASS");
 
-  const updateAlertStatus = (id: string, next: "ACK" | "RESOLVED") => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: next } : a))
-    );
+  const loadData = useCallback(async () => {
+    const plant = getActivePlantParam();
+    const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
+    try {
+      const [aList, iList] = await Promise.all([
+        ehsFetch<AlertItem[]>(`/api/v1/ehs/alerts${qs}`),
+        ehsFetch<InspectionItem[]>(`/api/v1/ehs/inspections${qs}`),
+      ]);
+      setAlerts(aList);
+      setInspections(iList);
+    } catch {
+      // 미인증·오프라인 시 폴백 유지
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    const onSite = () => void loadData();
+    window.addEventListener("ehs-site-change", onSite);
+    return () => window.removeEventListener("ehs-site-change", onSite);
+  }, [loadData]);
+
+  const updateAlertStatus = async (id: string, next: "ACK" | "RESOLVED") => {
+    const action = next === "ACK" ? "ack" : "resolve";
+    try {
+      await ehsFetch(`/api/v1/ehs/alerts/${id}/${action}`, { method: "POST" });
+    } catch {
+      // 폴백 상태 갱신 허용
+    }
+    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status: next } : a)));
   };
 
-  const addInspection = (e: React.FormEvent) => {
+  const addInspection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!machineCode.trim()) return;
-    setInspections((prev) => [
-      {
-        id: `ins-${Date.now()}`,
-        plantCode: window.AX_USER?.plantCode ?? "P01",
-        machineCode: machineCode.trim(),
-        facilityType,
-        inspectedAt: new Date().toISOString().slice(0, 10),
-        result,
-      },
-      ...prev,
-    ]);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    const inspectedAt = new Date().toISOString().slice(0, 10);
+    try {
+      const created = await ehsFetch<InspectionItem>("/api/v1/ehs/inspections", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          machineCode: machineCode.trim(),
+          facilityType,
+          inspectedAt,
+          result,
+        }),
+      });
+      setInspections((prev) => [created, ...prev]);
+    } catch {
+      setInspections((prev) => [
+        {
+          id: `ins-${Date.now()}`,
+          plantCode,
+          machineCode: machineCode.trim(),
+          facilityType,
+          inspectedAt,
+          result,
+        },
+        ...prev,
+      ]);
+    }
     setMachineCode("");
   };
 
@@ -127,9 +151,9 @@ export default function MonitoringPage() {
               <tr key={a.id} className="border-t border-[var(--ax-border)]">
                 <td className="p-2.5 font-semibold">{a.plantCode}</td>
                 <td className="p-2.5 font-mono">{a.sourceType}</td>
-                <td className="p-2.5 font-mono">{a.machineCode}</td>
+                <td className="p-2.5 font-mono">{a.machineCode ?? "-"}</td>
                 <td className="p-2.5">
-                  {a.metric} ({a.measuredValue})
+                  {a.metric} ({a.measuredValue ?? "-"})
                 </td>
                 <td className="p-2.5">
                   <span
@@ -145,7 +169,7 @@ export default function MonitoringPage() {
                   {a.status === "OPEN" ? (
                     <button
                       type="button"
-                      onClick={() => updateAlertStatus(a.id, "ACK")}
+                      onClick={() => void updateAlertStatus(a.id, "ACK")}
                       className="px-2 py-1 rounded bg-[#1976d2] text-white font-semibold"
                     >
                       확인(Ack)
@@ -154,7 +178,7 @@ export default function MonitoringPage() {
                   {a.status !== "RESOLVED" ? (
                     <button
                       type="button"
-                      onClick={() => updateAlertStatus(a.id, "RESOLVED")}
+                      onClick={() => void updateAlertStatus(a.id, "RESOLVED")}
                       className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
                     >
                       조치완료

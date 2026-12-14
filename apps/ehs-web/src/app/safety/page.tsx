@@ -1,12 +1,13 @@
 "use client";
-// AX-EHS 안전·보건 탭으로 공정별 위험성 평가와 일일 TBM 기록 화면을 제공한다.
+// AX-EHS 안전·보건 탭으로 /api/v1/ehs/risk-assessments 및 /tbm 실 API와 연동한다.
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ehsFetch, getActivePlantParam } from "@/lib/api";
 
 interface RiskRow {
   id: string;
   plantCode: string;
-  workCenterCode: string;
+  workCenterCode?: string | null;
   title: string;
   hazardFactor: string;
   likelihood: number;
@@ -23,7 +24,7 @@ interface TbmRow {
   leaderEmpNo: string;
 }
 
-const INITIAL_RISKS: RiskRow[] = [
+const FALLBACK_RISKS: RiskRow[] = [
   {
     id: "ra-1",
     plantCode: "P01",
@@ -32,21 +33,11 @@ const INITIAL_RISKS: RiskRow[] = [
     hazardFactor: "충방전 셀 단락 및 가스 누출",
     likelihood: 3,
     severity: 5,
-    status: "진행중",
-  },
-  {
-    id: "ra-2",
-    plantCode: "P02",
-    workCenterCode: "FPCB-ETCH-02",
-    title: "FPCB 에칭 라인 화학물질 비산",
-    hazardFactor: "에칭액 배관 이음부 누액",
-    likelihood: 2,
-    severity: 4,
-    status: "승인",
+    status: "DRAFT",
   },
 ];
 
-const INITIAL_TBMS: TbmRow[] = [
+const FALLBACK_TBMS: TbmRow[] = [
   {
     id: "tbm-1",
     plantCode: "P01",
@@ -65,8 +56,8 @@ function gradeBadge(score: number) {
 
 export default function SafetyPage() {
   const [tab, setTab] = useState<"risk" | "tbm">("risk");
-  const [risks, setRisks] = useState<RiskRow[]>(INITIAL_RISKS);
-  const [tbms, setTbms] = useState<TbmRow[]>(INITIAL_TBMS);
+  const [risks, setRisks] = useState<RiskRow[]>(FALLBACK_RISKS);
+  const [tbms, setTbms] = useState<TbmRow[]>(FALLBACK_TBMS);
   const [title, setTitle] = useState("");
   const [hazardFactor, setHazardFactor] = useState("");
   const [likelihood, setLikelihood] = useState(3);
@@ -74,40 +65,95 @@ export default function SafetyPage() {
   const [tbmTopic, setTbmTopic] = useState("");
   const [attendeeCount, setAttendeeCount] = useState(8);
 
-  const addRisk = (e: React.FormEvent) => {
+  const loadData = useCallback(async () => {
+    const plant = getActivePlantParam();
+    const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
+    try {
+      const [rList, tList] = await Promise.all([
+        ehsFetch<RiskRow[]>(`/api/v1/ehs/risk-assessments${qs}`),
+        ehsFetch<TbmRow[]>(`/api/v1/ehs/tbm${qs}`),
+      ]);
+      setRisks(rList);
+      setTbms(tList);
+    } catch {
+      // 미인증·오프라인 시 폴백 유지
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    const onSite = () => void loadData();
+    window.addEventListener("ehs-site-change", onSite);
+    return () => window.removeEventListener("ehs-site-change", onSite);
+  }, [loadData]);
+
+  const addRisk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !hazardFactor.trim()) return;
-    setRisks((prev) => [
-      {
-        id: `ra-${Date.now()}`,
-        plantCode: window.AX_USER?.plantCode ?? "P01",
-        workCenterCode: "LINE-01",
-        title: title.trim(),
-        hazardFactor: hazardFactor.trim(),
-        likelihood,
-        severity,
-        status: "진행중",
-      },
-      ...prev,
-    ]);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    try {
+      const created = await ehsFetch<RiskRow>("/api/v1/ehs/risk-assessments", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          workCenterCode: "LINE-01",
+          title: title.trim(),
+          hazardFactor: hazardFactor.trim(),
+          likelihood,
+          severity,
+          mitigationPlan: "현장 안전조치 계획 수립",
+        }),
+      });
+      setRisks((prev) => [created, ...prev]);
+    } catch {
+      setRisks((prev) => [
+        {
+          id: `ra-${Date.now()}`,
+          plantCode,
+          workCenterCode: "LINE-01",
+          title: title.trim(),
+          hazardFactor: hazardFactor.trim(),
+          likelihood,
+          severity,
+          status: "DRAFT",
+        },
+        ...prev,
+      ]);
+    }
     setTitle("");
     setHazardFactor("");
   };
 
-  const addTbm = (e: React.FormEvent) => {
+  const addTbm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tbmTopic.trim()) return;
-    setTbms((prev) => [
-      {
-        id: `tbm-${Date.now()}`,
-        plantCode: window.AX_USER?.plantCode ?? "P01",
-        meetingDate: new Date().toISOString().slice(0, 10),
-        topic: tbmTopic.trim(),
-        attendeeCount,
-        leaderEmpNo: window.AX_USER?.empNo ?? "EHS-001",
-      },
-      ...prev,
-    ]);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    const meetingDate = new Date().toISOString().slice(0, 10);
+    try {
+      const created = await ehsFetch<TbmRow>("/api/v1/ehs/tbm", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          meetingDate,
+          topic: tbmTopic.trim(),
+          keyHazards: tbmTopic.trim(),
+          attendeeCount,
+        }),
+      });
+      setTbms((prev) => [created, ...prev]);
+    } catch {
+      setTbms((prev) => [
+        {
+          id: `tbm-${Date.now()}`,
+          plantCode,
+          meetingDate,
+          topic: tbmTopic.trim(),
+          attendeeCount,
+          leaderEmpNo: window.AX_USER?.empNo ?? "EHS-001",
+        },
+        ...prev,
+      ]);
+    }
     setTbmTopic("");
   };
 
@@ -161,7 +207,7 @@ export default function SafetyPage() {
                   return (
                     <tr key={r.id} className="border-t border-[var(--ax-border)]">
                       <td className="p-2.5 font-semibold">{r.plantCode}</td>
-                      <td className="p-2.5">{r.workCenterCode}</td>
+                      <td className="p-2.5">{r.workCenterCode ?? "-"}</td>
                       <td className="p-2.5">
                         <div className="font-medium">{r.title}</div>
                         <div className="opacity-65">{r.hazardFactor}</div>

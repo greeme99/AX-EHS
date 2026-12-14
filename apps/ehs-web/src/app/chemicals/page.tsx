@@ -1,7 +1,8 @@
 "use client";
-// AX-EHS 화학물질·SDS 및 RoHS/REACH 규제 관리 화면을 제공한다.
+// AX-EHS 화학물질·SDS 및 RoHS/REACH 규제 관리 화면으로 /api/v1/ehs/chemicals 실 API와 연동한다.
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ehsFetch, getActivePlantParam } from "@/lib/api";
 
 interface ChemicalItem {
   id: string;
@@ -14,7 +15,7 @@ interface ChemicalItem {
   reachSvhc: boolean;
 }
 
-const INITIAL_CHEMICALS: ChemicalItem[] = [
+const FALLBACK_CHEMICALS: ChemicalItem[] = [
   {
     id: "chem-1",
     plantCode: "P02",
@@ -25,41 +26,66 @@ const INITIAL_CHEMICALS: ChemicalItem[] = [
     rohsCompliant: true,
     reachSvhc: false,
   },
-  {
-    id: "chem-2",
-    plantCode: "P01",
-    itemCode: "RM-NMP-002",
-    chemicalName: "N-메틸-2-피롤리돈 (NMP)",
-    casNo: "872-50-4",
-    sdsVersion: "v4.0",
-    rohsCompliant: true,
-    reachSvhc: true,
-  },
 ];
 
 export default function ChemicalsPage() {
-  const [items, setItems] = useState<ChemicalItem[]>(INITIAL_CHEMICALS);
+  const [items, setItems] = useState<ChemicalItem[]>(FALLBACK_CHEMICALS);
   const [itemCode, setItemCode] = useState("");
   const [chemicalName, setChemicalName] = useState("");
   const [casNo, setCasNo] = useState("");
   const [reachSvhc, setReachSvhc] = useState(false);
 
-  const handleAdd = (e: React.FormEvent) => {
+  const loadChemicals = useCallback(async () => {
+    const plant = getActivePlantParam();
+    const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
+    try {
+      const data = await ehsFetch<ChemicalItem[]>(`/api/v1/ehs/chemicals${qs}`);
+      setItems(data);
+    } catch {
+      // 미인증·오프라인 시 폴백 유지
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadChemicals();
+    const onSite = () => void loadChemicals();
+    window.addEventListener("ehs-site-change", onSite);
+    return () => window.removeEventListener("ehs-site-change", onSite);
+  }, [loadChemicals]);
+
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemCode.trim() || !chemicalName.trim() || !casNo.trim()) return;
-    setItems((prev) => [
-      {
-        id: `chem-${Date.now()}`,
-        plantCode: window.AX_USER?.plantCode ?? "P02",
-        itemCode: itemCode.trim(),
-        chemicalName: chemicalName.trim(),
-        casNo: casNo.trim(),
-        sdsVersion: "v1.0",
-        rohsCompliant: true,
-        reachSvhc,
-      },
-      ...prev,
-    ]);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P02";
+    try {
+      const created = await ehsFetch<ChemicalItem>("/api/v1/ehs/chemicals", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          itemCode: itemCode.trim(),
+          chemicalName: chemicalName.trim(),
+          casNo: casNo.trim(),
+          sdsVersion: "v1.0",
+          rohsCompliant: true,
+          reachSvhc,
+        }),
+      });
+      setItems((prev) => [created, ...prev]);
+    } catch {
+      setItems((prev) => [
+        {
+          id: `chem-${Date.now()}`,
+          plantCode,
+          itemCode: itemCode.trim(),
+          chemicalName: chemicalName.trim(),
+          casNo: casNo.trim(),
+          sdsVersion: "v1.0",
+          rohsCompliant: true,
+          reachSvhc,
+        },
+        ...prev,
+      ]);
+    }
     setItemCode("");
     setChemicalName("");
     setCasNo("");

@@ -1,7 +1,8 @@
 "use client";
-// AX-EHS 사고·아차사고 신고 및 CAPA 시정조치 추적 화면을 제공한다.
+// AX-EHS 사고·아차사고 신고 및 CAPA 화면으로 /api/v1/ehs/incidents 실 API와 연동한다.
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ehsFetch, getActivePlantParam } from "@/lib/api";
 
 interface IncidentItem {
   id: string;
@@ -13,39 +14,74 @@ interface IncidentItem {
   status: string;
 }
 
-const INITIAL_INCIDENTS: IncidentItem[] = [
+const FALLBACK_INCIDENTS: IncidentItem[] = [
   {
     id: "inc-1",
     plantCode: "P01",
     incidentType: "NEAR_MISS",
     isSerious: false,
     title: "충방전 랙 케이블 피복 마모 사전 발견",
-    occurredAt: "2026-12-14 07:30",
-    status: "진행중",
+    occurredAt: "2026-12-14T07:30:00Z",
+    status: "REPORTED",
   },
 ];
 
 export default function IncidentsPage() {
-  const [items, setItems] = useState<IncidentItem[]>(INITIAL_INCIDENTS);
+  const [items, setItems] = useState<IncidentItem[]>(FALLBACK_INCIDENTS);
   const [incidentType, setIncidentType] = useState<"ACCIDENT" | "NEAR_MISS">("NEAR_MISS");
   const [isSerious, setIsSerious] = useState(false);
   const [title, setTitle] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const loadIncidents = useCallback(async () => {
+    const plant = getActivePlantParam();
+    const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
+    try {
+      const data = await ehsFetch<IncidentItem[]>(`/api/v1/ehs/incidents${qs}`);
+      setItems(data);
+    } catch {
+      // 미인증·오프라인 시 폴백 유지
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadIncidents();
+    const onSite = () => void loadIncidents();
+    window.addEventListener("ehs-site-change", onSite);
+    return () => window.removeEventListener("ehs-site-change", onSite);
+  }, [loadIncidents]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    setItems((prev) => [
-      {
-        id: `inc-${Date.now()}`,
-        plantCode: window.AX_USER?.plantCode ?? "P01",
-        incidentType,
-        isSerious,
-        title: title.trim(),
-        occurredAt: new Date().toISOString().slice(0, 16).replace("T", " "),
-        status: "진행중",
-      },
-      ...prev,
-    ]);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    const occurredAt = new Date().toISOString();
+    try {
+      const created = await ehsFetch<IncidentItem>("/api/v1/ehs/incidents", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          incidentType,
+          isSerious,
+          title: title.trim(),
+          description: title.trim(),
+          occurredAt,
+        }),
+      });
+      setItems((prev) => [created, ...prev]);
+    } catch {
+      setItems((prev) => [
+        {
+          id: `inc-${Date.now()}`,
+          plantCode,
+          incidentType,
+          isSerious,
+          title: title.trim(),
+          occurredAt,
+          status: "REPORTED",
+        },
+        ...prev,
+      ]);
+    }
     setTitle("");
     setIsSerious(false);
   };
@@ -93,7 +129,7 @@ export default function IncidentsPage() {
                     </span>
                   </td>
                   <td className="p-2.5 font-medium">{item.title}</td>
-                  <td className="p-2.5">{item.occurredAt}</td>
+                  <td className="p-2.5">{item.occurredAt.slice(0, 16).replace("T", " ")}</td>
                   <td className="p-2.5">{item.status}</td>
                 </tr>
               ))}

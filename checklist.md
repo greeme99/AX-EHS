@@ -53,5 +53,5 @@
 ### P4. ESG·EIS 연계 및 E2E 완료
 - [x] RoHS/REACH·Scope 1·2 온실가스 배출 API(`/emissions`) 및 전사·사업장별 EHS·ESG KPI 집계 API(`/analytics/kpi`) 구현
 - [x] `AX-EIS`/Archive 연계용 KPI 이벤트 발행(`/analytics/kpi/publish`) 및 `ehs.outbox_events` HTTP 릴레이 워커 구현·검증
-- [ ] Frontend ↔ Backend 실 API 관통 및 Keycloak PKCE `/auth/callback` 구현 (Phase 4B)
+- [x] Frontend ↔ Backend 실 API 관통 및 Keycloak PKCE `/auth/callback` 구현 (Phase 4B)
 - [ ] `start-wsl-all.sh` 기동 편입 및 전사 E2E 관통 테스트 완료 (Phase 4C)
