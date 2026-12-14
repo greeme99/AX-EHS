@@ -1,5 +1,5 @@
 "use client";
-// AX-EHS 안전·보건 탭으로 /api/v1/ehs/risk-assessments 및 /tbm 실 API와 연동한다.
+// AX-EHS 안전·보건 탭으로 위험성 평가, 일일 TBM, 고위험 작업허가(PTW) 상태 전이를 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
@@ -22,6 +22,15 @@ interface TbmRow {
   topic: string;
   attendeeCount: number;
   leaderEmpNo: string;
+}
+
+interface WorkPermitRow {
+  id: string;
+  plantCode: string;
+  permitType: string;
+  workLocation: string;
+  contractorPartnerCode?: string | null;
+  status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "CLOSED";
 }
 
 const FALLBACK_RISKS: RiskRow[] = [
@@ -48,6 +57,17 @@ const FALLBACK_TBMS: TbmRow[] = [
   },
 ];
 
+const FALLBACK_PTWS: WorkPermitRow[] = [
+  {
+    id: "ptw-1",
+    plantCode: "P01",
+    permitType: "HIGH_VOLTAGE_BATTERY",
+    workLocation: "충방전실 B동 2층",
+    contractorPartnerCode: "PT-00005",
+    status: "SUBMITTED",
+  },
+];
+
 function gradeBadge(score: number) {
   if (score >= 15) return { label: `HIGH (${score})`, cls: "bg-red-600 text-white" };
   if (score >= 8) return { label: `MEDIUM (${score})`, cls: "bg-amber-500 text-white" };
@@ -55,26 +75,35 @@ function gradeBadge(score: number) {
 }
 
 export default function SafetyPage() {
-  const [tab, setTab] = useState<"risk" | "tbm">("risk");
+  const [tab, setTab] = useState<"risk" | "tbm" | "ptw">("risk");
   const [risks, setRisks] = useState<RiskRow[]>(FALLBACK_RISKS);
   const [tbms, setTbms] = useState<TbmRow[]>(FALLBACK_TBMS);
+  const [permits, setPermits] = useState<WorkPermitRow[]>(FALLBACK_PTWS);
+
   const [title, setTitle] = useState("");
   const [hazardFactor, setHazardFactor] = useState("");
   const [likelihood, setLikelihood] = useState(3);
   const [severity, setSeverity] = useState(4);
+
   const [tbmTopic, setTbmTopic] = useState("");
   const [attendeeCount, setAttendeeCount] = useState(8);
+
+  const [permitType, setPermitType] = useState("HIGH_VOLTAGE_BATTERY");
+  const [workLocation, setWorkLocation] = useState("");
+  const [contractorCode, setContractorCode] = useState("");
 
   const loadData = useCallback(async () => {
     const plant = getActivePlantParam();
     const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
     try {
-      const [rList, tList] = await Promise.all([
+      const [rList, tList, pList] = await Promise.all([
         ehsFetch<RiskRow[]>(`/api/v1/ehs/risk-assessments${qs}`),
         ehsFetch<TbmRow[]>(`/api/v1/ehs/tbm${qs}`),
+        ehsFetch<WorkPermitRow[]>(`/api/v1/ehs/work-permits${qs}`),
       ]);
       setRisks(rList);
       setTbms(tList);
+      setPermits(pList);
     } catch {
       // 미인증·오프라인 시 폴백 유지
     }
@@ -157,13 +186,68 @@ export default function SafetyPage() {
     setTbmTopic("");
   };
 
+  const addPermit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!workLocation.trim()) return;
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    const now = new Date();
+    const validFrom = now.toISOString();
+    const validTo = new Date(now.getTime() + 8 * 3600 * 1000).toISOString();
+    try {
+      const created = await ehsFetch<WorkPermitRow>("/api/v1/ehs/work-permits", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          permitType,
+          workLocation: workLocation.trim(),
+          contractorPartnerCode: contractorCode.trim() || null,
+          validFrom,
+          validTo,
+          safetyChecklist: { fireExtinguisher: true, gasMeasured: true },
+        }),
+      });
+      setPermits((prev) => [created, ...prev]);
+    } catch {
+      setPermits((prev) => [
+        {
+          id: `ptw-${Date.now()}`,
+          plantCode,
+          permitType,
+          workLocation: workLocation.trim(),
+          contractorPartnerCode: contractorCode.trim() || null,
+          status: "DRAFT",
+        },
+        ...prev,
+      ]);
+    }
+    setWorkLocation("");
+    setContractorCode("");
+  };
+
+  const transitionPermit = async (
+    id: string,
+    nextStatus: WorkPermitRow["status"]
+  ) => {
+    try {
+      await ehsFetch(`/api/v1/ehs/work-permits/${id}/transition`, {
+        method: "POST",
+        body: JSON.stringify({ nextStatus }),
+      });
+    } catch {
+      // 폴백 상태 갱신 허용
+    }
+    setPermits((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, status: nextStatus } : p))
+    );
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h1 className="text-xl font-bold">안전·보건 관리</h1>
           <p className="text-xs opacity-70 mt-1">
-            공정별 위험성 평가(빈도×강도) 및 일일 작업전회의(TBM) 운영
+            공정별 위험성 평가, 일일 작업전회의(TBM), 고위험 작업허가(PTW) 승인 워크플로우
           </p>
         </div>
         <div className="flex gap-2">
@@ -184,6 +268,15 @@ export default function SafetyPage() {
             }`}
           >
             일일 TBM ({tbms.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("ptw")}
+            className={`px-3 py-1.5 rounded text-xs font-bold ${
+              tab === "ptw" ? "bg-[#1976d2] text-white" : "border border-[var(--ax-border)]"
+            }`}
+          >
+            고위험 작업허가 PTW ({permits.length})
           </button>
         </div>
       </div>
@@ -275,7 +368,7 @@ export default function SafetyPage() {
             </button>
           </form>
         </div>
-      ) : (
+      ) : tab === "tbm" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
             <table className="w-full text-xs">
@@ -328,6 +421,109 @@ export default function SafetyPage() {
               className="w-full py-2 rounded bg-[#1976d2] text-white text-xs font-bold"
             >
               TBM 기록 저장
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
+            <table className="w-full text-xs">
+              <thead className="bg-[var(--ax-surface-alt)] text-left">
+                <tr>
+                  <th className="p-2.5">사업장</th>
+                  <th className="p-2.5">작업 유형</th>
+                  <th className="p-2.5">작업 구역 / 도급사</th>
+                  <th className="p-2.5">상태</th>
+                  <th className="p-2.5">승인 전이</th>
+                </tr>
+              </thead>
+              <tbody>
+                {permits.map((p) => (
+                  <tr key={p.id} className="border-t border-[var(--ax-border)]">
+                    <td className="p-2.5 font-semibold">{p.plantCode}</td>
+                    <td className="p-2.5 font-mono">{p.permitType}</td>
+                    <td className="p-2.5">
+                      <div className="font-medium">{p.workLocation}</div>
+                      <div className="opacity-65">{p.contractorPartnerCode ?? "자체"}</div>
+                    </td>
+                    <td className="p-2.5 font-bold">{p.status}</td>
+                    <td className="p-2.5 space-x-1">
+                      {p.status === "DRAFT" ? (
+                        <button
+                          type="button"
+                          onClick={() => void transitionPermit(p.id, "SUBMITTED")}
+                          className="px-2 py-1 rounded bg-[#1976d2] text-white font-semibold"
+                        >
+                          상신
+                        </button>
+                      ) : null}
+                      {p.status === "SUBMITTED" ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void transitionPermit(p.id, "APPROVED")}
+                            className="px-2 py-1 rounded bg-emerald-600 text-white font-semibold"
+                          >
+                            승인
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void transitionPermit(p.id, "REJECTED")}
+                            className="px-2 py-1 rounded bg-red-600 text-white font-semibold"
+                          >
+                            반려
+                          </button>
+                        </>
+                      ) : null}
+                      {p.status === "APPROVED" ? (
+                        <button
+                          type="button"
+                          onClick={() => void transitionPermit(p.id, "CLOSED")}
+                          className="px-2 py-1 rounded bg-slate-600 text-white font-semibold"
+                        >
+                          종료
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <form
+            onSubmit={addPermit}
+            className="p-4 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] space-y-3"
+          >
+            <h2 className="text-sm font-bold">고위험 작업허가(PTW) 신청</h2>
+            <select
+              value={permitType}
+              onChange={(e) => setPermitType(e.target.value)}
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            >
+              <option value="HIGH_VOLTAGE_BATTERY">배터리 고전압 작업</option>
+              <option value="HOT_WORK">화기 작업</option>
+              <option value="CONFINED">밀폐 공간 작업</option>
+              <option value="ELECTRICAL">전기 작업</option>
+              <option value="WORKING_AT_HEIGHT">고소 작업</option>
+            </select>
+            <input
+              value={workLocation}
+              onChange={(e) => setWorkLocation(e.target.value)}
+              placeholder="작업 구역 (예 충방전실 B동)"
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            />
+            <input
+              value={contractorCode}
+              onChange={(e) => setContractorCode(e.target.value)}
+              placeholder="도급 거래처코드 (선택, MDM)"
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            />
+            <button
+              type="submit"
+              className="w-full py-2 rounded bg-[#1976d2] text-white text-xs font-bold"
+            >
+              PTW 신청서 생성
             </button>
           </form>
         </div>

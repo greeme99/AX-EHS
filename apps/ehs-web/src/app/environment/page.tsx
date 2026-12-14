@@ -1,5 +1,5 @@
 "use client";
-// AX-EHS 환경·ESG 탭으로 /api/v1/ehs/waste-manifests 및 /form-templates 실 API와 연동한다.
+// AX-EHS 환경·ESG 탭으로 폐기물 인계서, JSON 동적 법정 서식 제출, 온실가스·배출 및 EIS KPI 발행을 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
@@ -20,6 +20,16 @@ interface TemplateItem {
   regime: string;
   version: number;
   schemaJson: { title?: string; required?: string[] };
+}
+
+interface EmissionItem {
+  id: string;
+  plantCode: string;
+  category: "AIR" | "WATER" | "GHG_SCOPE1" | "GHG_SCOPE2";
+  metricName: string;
+  measuredValue: number;
+  unit: string;
+  recordedMonth: string;
 }
 
 const FALLBACK_TEMPLATES: TemplateItem[] = [
@@ -56,24 +66,49 @@ const FALLBACK_WASTE: WasteItem[] = [
   },
 ];
 
+const FALLBACK_EMISSIONS: EmissionItem[] = [
+  {
+    id: "em-1",
+    plantCode: "P01",
+    category: "GHG_SCOPE2",
+    metricName: "전력 사용 온실가스",
+    measuredValue: 128.4,
+    unit: "tCO2e",
+    recordedMonth: "2026-12",
+  },
+];
+
 export default function EnvironmentPage() {
-  const [tab, setTab] = useState<"waste" | "forms">("waste");
+  const [tab, setTab] = useState<"waste" | "forms" | "esg">("waste");
   const [manifests, setManifests] = useState<WasteItem[]>(FALLBACK_WASTE);
   const [templates, setTemplates] = useState<TemplateItem[]>(FALLBACK_TEMPLATES);
+  const [emissions, setEmissions] = useState<EmissionItem[]>(FALLBACK_EMISSIONS);
+
   const [selectedCode, setSelectedCode] = useState(FALLBACK_TEMPLATES[0].templateCode);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [formNotice, setFormNotice] = useState<string | null>(null);
+
   const [wasteName, setWasteName] = useState("");
   const [quantityKg, setQuantityKg] = useState(100);
   const [allbaroSlipNo, setAllbaroSlipNo] = useState("");
+
+  const [category, setCategory] = useState<EmissionItem["category"]>("GHG_SCOPE2");
+  const [metricName, setMetricName] = useState("");
+  const [measuredValue, setMeasuredValue] = useState(10);
+  const [recordedMonth, setRecordedMonth] = useState("2026-12");
+  const [kpiNotice, setKpiNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const plant = getActivePlantParam();
     const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
     try {
-      const [wList, tList] = await Promise.all([
+      const [wList, tList, eList] = await Promise.all([
         ehsFetch<WasteItem[]>(`/api/v1/ehs/waste-manifests${qs}`),
         ehsFetch<TemplateItem[]>("/api/v1/ehs/form-templates"),
+        ehsFetch<EmissionItem[]>(`/api/v1/ehs/emissions${qs}`),
       ]);
       setManifests(wList);
+      setEmissions(eList);
       if (tList.length > 0) {
         setTemplates(tList);
         setSelectedCode(tList[0].templateCode);
@@ -131,13 +166,85 @@ export default function EnvironmentPage() {
     setAllbaroSlipNo("");
   };
 
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormNotice(null);
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    try {
+      await ehsFetch("/api/v1/ehs/form-submissions", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          templateCode: activeTemplate.templateCode,
+          templateVersion: activeTemplate.version,
+          payloadJson: { plantCode, ...formValues },
+        }),
+      });
+      setFormNotice("동적 법정 서식이 검증 및 제출되었습니다.");
+      setFormValues({});
+    } catch (err: unknown) {
+      setFormNotice(
+        err instanceof Error ? err.message : "제출 실패 (SSO 로그인 상태를 확인하세요)"
+      );
+    }
+  };
+
+  const addEmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!metricName.trim()) return;
+    const plantCode = getActivePlantParam() ?? window.AX_USER?.plantCode ?? "P01";
+    const unit = category.startsWith("GHG") ? "tCO2e" : "mg/L";
+    try {
+      const created = await ehsFetch<EmissionItem>("/api/v1/ehs/emissions", {
+        method: "POST",
+        body: JSON.stringify({
+          plantCode,
+          category,
+          metricName: metricName.trim(),
+          measuredValue,
+          unit,
+          recordedMonth,
+        }),
+      });
+      setEmissions((prev) => [created, ...prev]);
+    } catch {
+      setEmissions((prev) => [
+        {
+          id: `em-${Date.now()}`,
+          plantCode,
+          category,
+          metricName: metricName.trim(),
+          measuredValue,
+          unit,
+          recordedMonth,
+        },
+        ...prev,
+      ]);
+    }
+    setMetricName("");
+  };
+
+  const publishEisKpi = async () => {
+    setKpiNotice(null);
+    const plant = getActivePlantParam();
+    const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
+    try {
+      await ehsFetch(`/api/v1/ehs/analytics/kpi/publish${qs}`, { method: "POST" });
+      setKpiNotice("EIS KPI 이벤트(com.ax.ehs.kpi.aggregated.v1)가 Outbox에 발행되었습니다.");
+    } catch (err: unknown) {
+      setKpiNotice(
+        err instanceof Error ? err.message : "발행 실패 (ehs:admin 권한 필요)"
+      );
+    }
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-xl font-bold">환경·폐기물 및 동적 법정 서식</h1>
+          <h1 className="text-xl font-bold">환경·폐기물 및 ESG·동적 서식</h1>
           <p className="text-xs opacity-70 mt-1">
-            폐기물 위탁 인계서(올바로 연계 대비) 및 국내·해외 JSON Schema 동적 서식 엔진
+            폐기물 인계서(올바로), JSON Schema 동적 서식 제출, 온실가스(Scope 1·2)·EIS KPI 발행
           </p>
         </div>
         <div className="flex gap-2">
@@ -158,6 +265,15 @@ export default function EnvironmentPage() {
             }`}
           >
             동적 법정 서식 ({templates.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("esg")}
+            className={`px-3 py-1.5 rounded text-xs font-bold ${
+              tab === "esg" ? "bg-[#1976d2] text-white" : "border border-[var(--ax-border)]"
+            }`}
+          >
+            온실가스·배출 ESG ({emissions.length})
           </button>
         </div>
       </div>
@@ -222,14 +338,18 @@ export default function EnvironmentPage() {
             </button>
           </form>
         </div>
-      ) : (
+      ) : tab === "forms" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] p-3 space-y-1.5">
             {templates.map((t) => (
               <button
                 key={t.templateCode}
                 type="button"
-                onClick={() => setSelectedCode(t.templateCode)}
+                onClick={() => {
+                  setSelectedCode(t.templateCode);
+                  setFormValues({});
+                  setFormNotice(null);
+                }}
                 className={`w-full text-left p-2.5 rounded text-xs ${
                   selectedCode === t.templateCode
                     ? "bg-[#1976d2] text-white font-bold"
@@ -244,7 +364,10 @@ export default function EnvironmentPage() {
             ))}
           </div>
 
-          <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] p-5 space-y-3">
+          <form
+            onSubmit={handleSubmitForm}
+            className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] p-5 space-y-3"
+          >
             <h2 className="text-sm font-bold">
               {activeTemplate.schemaJson.title ?? activeTemplate.templateCode}
             </h2>
@@ -256,13 +379,112 @@ export default function EnvironmentPage() {
                 <label key={field} className="text-xs space-y-1">
                   <span className="font-mono font-semibold">{field} *</span>
                   <input
+                    value={formValues[field] ?? ""}
+                    onChange={(e) =>
+                      setFormValues((prev) => ({ ...prev, [field]: e.target.value }))
+                    }
                     placeholder={`${field} 입력`}
                     className="w-full p-2 rounded border border-[var(--ax-border)] bg-transparent"
                   />
                 </label>
               ))}
             </div>
+            {formNotice ? <p className="text-xs font-semibold text-[#1976d2]">{formNotice}</p> : null}
+            <button
+              type="submit"
+              className="px-4 py-2 rounded bg-[#1976d2] text-white text-xs font-bold"
+            >
+              동적 서식 검증 및 제출
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
+            <div className="p-3 border-b border-[var(--ax-border)] flex items-center justify-between">
+              <span className="text-sm font-bold">대기·수질·온실가스(Scope 1·2) 배출 실적</span>
+              <button
+                type="button"
+                onClick={() => void publishEisKpi()}
+                className="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold"
+              >
+                EIS KPI 이벤트 발행
+              </button>
+            </div>
+            {kpiNotice ? (
+              <div className="px-3 py-2 text-xs bg-[var(--ax-surface-alt)] font-semibold">
+                {kpiNotice}
+              </div>
+            ) : null}
+            <table className="w-full text-xs">
+              <thead className="bg-[var(--ax-surface-alt)] text-left">
+                <tr>
+                  <th className="p-2.5">사업장</th>
+                  <th className="p-2.5">구분</th>
+                  <th className="p-2.5">지표명</th>
+                  <th className="p-2.5">측정값</th>
+                  <th className="p-2.5">기준월</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emissions.map((em) => (
+                  <tr key={em.id} className="border-t border-[var(--ax-border)]">
+                    <td className="p-2.5 font-semibold">{em.plantCode}</td>
+                    <td className="p-2.5 font-mono">{em.category}</td>
+                    <td className="p-2.5">{em.metricName}</td>
+                    <td className="p-2.5">
+                      {em.measuredValue} {em.unit}
+                    </td>
+                    <td className="p-2.5">{em.recordedMonth}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+
+          <form
+            onSubmit={addEmission}
+            className="p-4 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] space-y-3"
+          >
+            <h2 className="text-sm font-bold">배출 실적 등록</h2>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value as EmissionItem["category"])}
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            >
+              <option value="GHG_SCOPE1">GHG Scope 1 (직접 배출)</option>
+              <option value="GHG_SCOPE2">GHG Scope 2 (전력 간접)</option>
+              <option value="WATER">수질 배출 (COD/BOD)</option>
+              <option value="AIR">대기 배출 (NOx/SOx)</option>
+            </select>
+            <input
+              value={metricName}
+              onChange={(e) => setMetricName(e.target.value)}
+              placeholder="지표명 (예 LNG 보일러 연소)"
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            />
+            <input
+              type="number"
+              min={0}
+              step="0.1"
+              value={measuredValue}
+              onChange={(e) => setMeasuredValue(Number(e.target.value))}
+              placeholder="측정값"
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            />
+            <input
+              value={recordedMonth}
+              onChange={(e) => setRecordedMonth(e.target.value)}
+              placeholder="기준월 (YYYY-MM)"
+              className="w-full text-xs p-2 rounded border border-[var(--ax-border)] bg-transparent"
+            />
+            <button
+              type="submit"
+              className="w-full py-2 rounded bg-[#1976d2] text-white text-xs font-bold"
+            >
+              배출 실적 저장
+            </button>
+          </form>
         </div>
       )}
     </div>
