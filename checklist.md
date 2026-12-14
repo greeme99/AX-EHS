@@ -45,10 +45,10 @@
 - [x] 폐기물 인계서(올바로 대비)·동적 서식 `/environment` 화면 및 API 구현
 
 ### P3. IoT 관제 및 AI CCTV 연계
-- [ ] `ax-ehs-ingest` 비동기 스트림 수집기 및 임계치 경보 엔진 구현
-- [ ] 배터리 충방전실·클린룸 경보 대시보드 및 `AX_NOTIFICATIONS` 실시간 푸시 연동
-- [ ] 특수 소화설비 점검 모듈 구현
-- [ ] AI Platform CCTV 이벤트(`com.ax.ai.ehs-vision-alert.detected.v1`) 구독 연동
+- [x] `ax-ehs-ingest`(:4151) 비동기 스트림 수집기·임계치 마스터(`202612140004`)·PG 경보/Outbox 적재 구현
+- [x] 배터리 충방전실·클린룸 경보 대시보드(`/monitoring`) 및 Ack/Resolve API 구현
+- [x] 특수 소화설비·클린룸 점검 API 및 화면 구현
+- [x] AI Platform CCTV 이벤트(`com.ax.ai.ehs-vision-alert.detected.v1`) 멱등 수신 핸들러 구현(ADR-008)
 
 ### P4. ESG·EIS 연계 및 E2E 완료
 - [ ] RoHS/REACH 감사 리포트 및 Scope 1·2 온실가스 집계 구현

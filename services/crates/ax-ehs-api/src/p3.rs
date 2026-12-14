@@ -1,0 +1,370 @@
+// AX-EHS Phase 3 실시간 경보(Ack/Resolve), 특수 소화설비 점검, AI Platform CCTV 이벤트 수신 핸들러다.
+
+use axum::{
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    Json,
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use ehs_core::{events::CloudEvent, problem::ProblemDetail, ApiResponse};
+use ehs_master_sync::verify_internal_secret;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::{safety::PlantFilter, AppState};
+
+const READ_ROLES: &[&str] = &[
+    "ehs:admin",
+    "ehs:site_manager",
+    "ehs:safety_officer",
+    "ehs:env_officer",
+    "ehs:inspector",
+    "platform:executive",
+];
+const FIELD_ROLES: &[&str] = &[
+    "ehs:admin",
+    "ehs:site_manager",
+    "ehs:safety_officer",
+    "ehs:env_officer",
+    "ehs:inspector",
+];
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafetyAlertRow {
+    pub id: Uuid,
+    pub company_code: String,
+    pub plant_code: String,
+    pub machine_code: Option<String>,
+    pub source_type: String,
+    pub metric: String,
+    pub measured_value: Option<f64>,
+    pub severity: String,
+    pub status: String,
+    pub ack_by: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectionRow {
+    pub id: Uuid,
+    pub company_code: String,
+    pub plant_code: String,
+    pub machine_code: String,
+    pub facility_type: String,
+    pub inspected_at: NaiveDate,
+    pub result: String,
+    pub notes: Option<String>,
+    pub inspector_emp_no: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateInspectionReq {
+    pub plant_code: String,
+    pub machine_code: String,
+    pub facility_type: String,
+    pub inspected_at: NaiveDate,
+    pub result: String,
+    pub notes: Option<String>,
+}
+
+/// AI Platform CCTV 비전 이상 감지 이벤트 페이로드 (ADR-008 분리 계층).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiVisionAlertPayload {
+    pub company_code: String,
+    pub plant_code: String,
+    pub camera_zone: String,
+    pub violation_type: String,
+    pub confidence: f64,
+    pub severity: String,
+}
+
+pub async fn list_alerts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<PlantFilter>,
+) -> Result<Json<ApiResponse<Vec<SafetyAlertRow>>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, READ_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let rows = sqlx::query(
+        "SELECT id, company_code, plant_code, machine_code, source_type, metric,
+                measured_value, severity, status, ack_by, created_at, resolved_at
+         FROM ehs.safety_alerts
+         WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
+         ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(company)
+    .bind(filter.plant_code.as_deref())
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to list safety_alerts");
+        ProblemDetail::internal()
+    })?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| SafetyAlertRow {
+            id: r.get("id"),
+            company_code: r.get("company_code"),
+            plant_code: r.get("plant_code"),
+            machine_code: r.get("machine_code"),
+            source_type: r.get("source_type"),
+            metric: r.get("metric"),
+            measured_value: r.get("measured_value"),
+            severity: r.get("severity"),
+            status: r.get("status"),
+            ack_by: r.get("ack_by"),
+            created_at: r.get("created_at"),
+            resolved_at: r.get("resolved_at"),
+        })
+        .collect();
+
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+pub async fn ack_alert(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(alert_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<Value>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let affected = sqlx::query(
+        "UPDATE ehs.safety_alerts SET status = 'ACK', ack_by = $1
+         WHERE id = $2 AND company_code = $3 AND status = 'OPEN'",
+    )
+    .bind(&user.sub)
+    .bind(alert_id)
+    .bind(company)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to ack alert");
+        ProblemDetail::internal()
+    })?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(ProblemDetail::bad_request(
+            "Open alert not found for acknowledgement.",
+        ));
+    }
+
+    Ok(Json(ApiResponse::ok(json!({
+        "alertId": alert_id,
+        "status": "ACK",
+        "ackBy": user.sub
+    }))))
+}
+
+pub async fn resolve_alert(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(alert_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<Value>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let affected = sqlx::query(
+        "UPDATE ehs.safety_alerts
+         SET status = 'RESOLVED', ack_by = COALESCE(ack_by, $1), resolved_at = NOW()
+         WHERE id = $2 AND company_code = $3 AND status IN ('OPEN', 'ACK')",
+    )
+    .bind(&user.sub)
+    .bind(alert_id)
+    .bind(company)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to resolve alert");
+        ProblemDetail::internal()
+    })?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(ProblemDetail::bad_request(
+            "Active alert not found for resolution.",
+        ));
+    }
+
+    Ok(Json(ApiResponse::ok(json!({
+        "alertId": alert_id,
+        "status": "RESOLVED"
+    }))))
+}
+
+pub async fn list_inspections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<PlantFilter>,
+) -> Result<Json<ApiResponse<Vec<InspectionRow>>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, READ_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let rows = sqlx::query(
+        "SELECT id, company_code, plant_code, machine_code, facility_type,
+                inspected_at, result, notes, inspector_emp_no
+         FROM ehs.facility_inspections
+         WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
+         ORDER BY inspected_at DESC LIMIT 100",
+    )
+    .bind(company)
+    .bind(filter.plant_code.as_deref())
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to list facility_inspections");
+        ProblemDetail::internal()
+    })?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| InspectionRow {
+            id: r.get("id"),
+            company_code: r.get("company_code"),
+            plant_code: r.get("plant_code"),
+            machine_code: r.get("machine_code"),
+            facility_type: r.get("facility_type"),
+            inspected_at: r.get("inspected_at"),
+            result: r.get("result"),
+            notes: r.get("notes"),
+            inspector_emp_no: r.get("inspector_emp_no"),
+        })
+        .collect();
+
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+pub async fn create_inspection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<CreateInspectionReq>,
+) -> Result<(StatusCode, Json<ApiResponse<InspectionRow>>), ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    if !matches!(
+        req.facility_type.as_str(),
+        "FIRE_SUPPRESSION" | "CLEANROOM_HVAC" | "GAS_DETECTOR"
+    ) || !matches!(req.result.as_str(), "PASS" | "FAIL")
+    {
+        return Err(ProblemDetail::bad_request(
+            "Invalid facilityType or result value.",
+        ));
+    }
+
+    let id = Uuid::new_v4();
+    let company = user.company_code_or_default().to_string();
+    sqlx::query(
+        "INSERT INTO ehs.facility_inspections
+            (id, company_code, plant_code, machine_code, facility_type, inspected_at, result, notes, inspector_emp_no)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(id)
+    .bind(&company)
+    .bind(&req.plant_code)
+    .bind(req.machine_code.trim())
+    .bind(&req.facility_type)
+    .bind(req.inspected_at)
+    .bind(&req.result)
+    .bind(&req.notes)
+    .bind(&user.sub)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert facility_inspection");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(InspectionRow {
+            id,
+            company_code: company,
+            plant_code: req.plant_code,
+            machine_code: req.machine_code,
+            facility_type: req.facility_type,
+            inspected_at: req.inspected_at,
+            result: req.result,
+            notes: req.notes,
+            inspector_emp_no: user.sub,
+        })),
+    ))
+}
+
+/// ADR-008: AI Platform이 발행한 CCTV 비전 경보 이벤트를 멱등 수신해 safety_alerts로 적재한다.
+pub async fn handle_ai_vision_alert(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(event): Json<CloudEvent<AiVisionAlertPayload>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    let provided = headers
+        .get("X-Internal-Event-Secret")
+        .and_then(|v| v.to_str().ok());
+    if !verify_internal_secret(&state.internal_event_secret, provided) {
+        return Err(ProblemDetail::unauthorized("Invalid internal event secret."));
+    }
+
+    let mut tx = state.db.begin().await.map_err(|_| ProblemDetail::internal())?;
+    let dup: Option<String> =
+        sqlx::query_scalar("SELECT event_id FROM ehs.processed_events WHERE event_id = $1")
+            .bind(&event.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| ProblemDetail::internal())?;
+
+    if dup.is_some() {
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::ok(json!({
+                "eventId": event.id,
+                "decision": "NOOP_DUPLICATE_EVENT"
+            }))),
+        ));
+    }
+
+    let alert_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ehs.safety_alerts
+            (id, company_code, plant_code, machine_code, source_type, metric, measured_value, severity, status)
+         VALUES ($1, $2, $3, $4, 'AI_CCTV', $5, $6, $7, 'OPEN')",
+    )
+    .bind(alert_id)
+    .bind(&event.data.company_code)
+    .bind(&event.data.plant_code)
+    .bind(&event.data.camera_zone)
+    .bind(&event.data.violation_type)
+    .bind(event.data.confidence)
+    .bind(&event.data.severity)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert ai vision alert");
+        ProblemDetail::internal()
+    })?;
+
+    sqlx::query("INSERT INTO ehs.processed_events (event_id, event_type) VALUES ($1, $2)")
+        .bind(&event.id)
+        .bind(&event.event_type)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+
+    tx.commit().await.map_err(|_| ProblemDetail::internal())?;
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "eventId": event.id,
+            "alertId": alert_id,
+            "decision": "APPLY"
+        }))),
+    ))
+}

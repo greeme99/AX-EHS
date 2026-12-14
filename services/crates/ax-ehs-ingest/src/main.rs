@@ -1,9 +1,29 @@
-// 배터리 충방전실·클린룸 IoT 센서 스트림을 비동기 수집하고 임계치 초과 시 경보 이벤트를 생성한다.
+// 배터리 충방전실·클린룸 IoT 센서 스트림을 비동기 수집하고 임계치 초과 시 PG 경보 및 Outbox를 적재한다.
 
+use std::net::SocketAddr;
+
+use axum::{
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
 use chrono::{DateTime, Utc};
-use ehs_core::events::{CloudEvent, EVT_SAFETY_ALERT_TRIGGERED};
+use ehs_core::{
+    events::{CloudEvent, EVT_SAFETY_ALERT_TRIGGERED},
+    problem::ProblemDetail,
+    ApiResponse,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use tracing_subscriber::EnvFilter;
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct IngestState {
+    db: PgPool,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,11 +42,20 @@ pub struct SensorThreshold {
     pub critical_max: f64,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AlertSeverity {
     Warning,
     Critical,
+}
+
+impl AlertSeverity {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Warning => "WARNING",
+            Self::Critical => "CRITICAL",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,7 +104,143 @@ async fn main() {
         .json()
         .init();
 
-    tracing::info!("AX-EHS IoT ingest worker initialized (P0 scaffold)");
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set (STD-ARC-12 PostgreSQL required)");
+    let port: u16 = std::env::var("INGEST_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4151);
+
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await
+        .expect("failed to connect to PostgreSQL for ax-ehs-ingest");
+
+    let app = Router::new()
+        .route("/api/v1/health/ready", get(health_ready))
+        .route("/api/v1/ingest/readings", post(ingest_reading))
+        .with_state(IngestState { db });
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    tracing::info!(%addr, "AX-EHS IoT ingest service listening");
+
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .expect("failed to bind ingest address");
+    axum::serve(listener, app)
+        .await
+        .expect("AX-EHS ingest server error");
+}
+
+async fn health_ready(
+    State(state): State<IngestState>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.db)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "service": "ax-ehs-ingest",
+            "status": "READY"
+        }))),
+    ))
+}
+
+async fn ingest_reading(
+    State(state): State<IngestState>,
+    Json(reading): Json<SensorReading>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    let row = sqlx::query(
+        "SELECT warn_max, critical_max FROM ehs.sensor_thresholds
+         WHERE company_code = $1 AND plant_code = $2 AND machine_code = $3 AND metric = $4 AND is_active = TRUE",
+    )
+    .bind(&reading.company_code)
+    .bind(&reading.plant_code)
+    .bind(&reading.machine_code)
+    .bind(&reading.metric)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to load sensor threshold");
+        ProblemDetail::internal()
+    })?;
+
+    let Some(row) = row else {
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::ok(json!({ "alertTriggered": false, "reason": "NO_THRESHOLD" }))),
+        ));
+    };
+
+    let threshold = SensorThreshold {
+        warn_max: row.get("warn_max"),
+        critical_max: row.get("critical_max"),
+    };
+
+    let Some(evt) = evaluate_reading(&reading, threshold) else {
+        return Ok((
+            StatusCode::OK,
+            Json(ApiResponse::ok(json!({ "alertTriggered": false, "reason": "NORMAL" }))),
+        ));
+    };
+
+    let alert_id = Uuid::new_v4();
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin ingest tx");
+        ProblemDetail::internal()
+    })?;
+
+    sqlx::query(
+        "INSERT INTO ehs.safety_alerts
+            (id, company_code, plant_code, machine_code, source_type, metric, measured_value, severity, status)
+         VALUES ($1, $2, $3, $4, 'IOT_SENSOR', $5, $6, $7, 'OPEN')",
+    )
+    .bind(alert_id)
+    .bind(&reading.company_code)
+    .bind(&reading.plant_code)
+    .bind(&reading.machine_code)
+    .bind(&reading.metric)
+    .bind(reading.value)
+    .bind(evt.data.severity.as_str())
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert safety_alert");
+        ProblemDetail::internal()
+    })?;
+
+    let evt_json = serde_json::to_value(&evt).map_err(|_| ProblemDetail::internal())?;
+    sqlx::query(
+        "INSERT INTO ehs.outbox_events (id, event_type, aggregate_type, aggregate_id, payload, status)
+         VALUES ($1, $2, 'SAFETY_ALERT', $3, $4, 'PENDING')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(EVT_SAFETY_ALERT_TRIGGERED)
+    .bind(alert_id.to_string())
+    .bind(evt_json)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert alert outbox");
+        ProblemDetail::internal()
+    })?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit ingest tx");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(json!({
+            "alertTriggered": true,
+            "alertId": alert_id,
+            "severity": evt.data.severity
+        }))),
+    ))
 }
 
 #[cfg(test)]

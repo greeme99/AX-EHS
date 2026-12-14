@@ -82,13 +82,16 @@ dependencies = [
 name = "ax-ehs-ingest"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "chrono",
  "ehs-core",
  "serde",
  "serde_json",
+ "sqlx",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]
