@@ -1,7 +1,9 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod outbox;
 mod p2;
 mod p3;
+mod p4;
 mod safety;
 mod sync;
 
@@ -24,6 +26,8 @@ pub struct AppState {
     pub db: PgPool,
     pub jwt: JwtVerifier,
     pub internal_event_secret: String,
+    pub http: reqwest::Client,
+    pub outbox: outbox::OutboxRelayConfig,
 }
 
 #[tokio::main]
@@ -46,6 +50,12 @@ async fn main() {
     let audience = std::env::var("OIDC_AUDIENCE").ok().filter(|s| !s.is_empty());
     let internal_event_secret = std::env::var("INTERNAL_EVENT_SECRET")
         .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
+    let archive_url = std::env::var("ARCHIVE_URL").ok().filter(|s| !s.is_empty());
+    let relay_map = outbox::parse_relay_map(std::env::var("EHS_RELAY_MAP").ok().as_deref());
+    let poll_secs: u64 = std::env::var("OUTBOX_POLL_SECS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(15);
 
     let db = PgPoolOptions::new()
         .max_connections(10)
@@ -53,10 +63,19 @@ async fn main() {
         .await
         .expect("failed to connect to PostgreSQL");
 
+    let outbox_cfg = outbox::OutboxRelayConfig {
+        archive_url,
+        relay_map,
+        internal_event_secret: internal_event_secret.clone(),
+    };
+    outbox::spawn_outbox_worker(db.clone(), outbox_cfg.clone(), poll_secs);
+
     let state = AppState {
         db,
         jwt: JwtVerifier::new(issuer, audience),
         internal_event_secret,
+        http: reqwest::Client::new(),
+        outbox: outbox_cfg,
     };
 
     let app = build_router(state);
@@ -119,6 +138,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/internal/events/ai-vision-alert",
             post(p3::handle_ai_vision_alert),
+        )
+        .route(
+            "/api/v1/ehs/emissions",
+            get(p4::list_emissions).post(p4::create_emission),
+        )
+        .route("/api/v1/ehs/analytics/kpi", get(p4::get_kpi_summary))
+        .route(
+            "/api/v1/ehs/analytics/kpi/publish",
+            post(p4::publish_kpi_event),
+        )
+        .route(
+            "/api/v1/internal/outbox/dispatch",
+            post(outbox::handle_dispatch_outbox),
         )
         .route(
             "/api/v1/internal/events/mdm-org-updated",
