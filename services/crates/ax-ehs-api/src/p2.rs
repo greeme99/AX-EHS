@@ -18,7 +18,13 @@ use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::{safety::PlantFilter, AppState};
+use crate::{
+    idempotency::{
+        extract_idempotency_key, lookup_idempotent_response, store_idempotent_response,
+    },
+    safety::PlantFilter,
+    AppState,
+};
 
 const READ_ROLES: &[&str] = &[
     "ehs:admin",
@@ -330,8 +336,14 @@ pub async fn create_work_permit(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<CreateWorkPermitReq>,
-) -> Result<(StatusCode, Json<ApiResponse<WorkPermitRow>>), ProblemDetail> {
+) -> Result<(StatusCode, Json<Value>), ProblemDetail> {
     let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    let idem_key = extract_idempotency_key(&headers)?;
+    if let Some(key) = idem_key.as_deref() {
+        if let Some((status, cached)) = lookup_idempotent_response(&state.db, key).await? {
+            return Ok((status, Json(cached)));
+        }
+    }
     if req.valid_to <= req.valid_from || req.work_location.trim().is_empty() {
         return Err(ProblemDetail::bad_request(
             "workLocation is required and validTo must be after validFrom.",
@@ -367,22 +379,34 @@ pub async fn create_work_permit(
         ProblemDetail::internal()
     })?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(ApiResponse::ok(WorkPermitRow {
-            id,
-            company_code: company,
-            plant_code: req.plant_code,
-            permit_type: req.permit_type,
-            work_location: req.work_location,
-            contractor_partner_code: req.contractor_partner_code,
-            valid_from: req.valid_from,
-            valid_to: req.valid_to,
-            status: "DRAFT".to_string(),
-            requester_emp_no: user.sub,
-            approver_emp_no: None,
-        })),
-    ))
+    let resp_body = serde_json::to_value(ApiResponse::ok(WorkPermitRow {
+        id,
+        company_code: company,
+        plant_code: req.plant_code,
+        permit_type: req.permit_type,
+        work_location: req.work_location,
+        contractor_partner_code: req.contractor_partner_code,
+        valid_from: req.valid_from,
+        valid_to: req.valid_to,
+        status: "DRAFT".to_string(),
+        requester_emp_no: user.sub,
+        approver_emp_no: None,
+    }))
+    .map_err(|_| ProblemDetail::internal())?;
+
+    if let Some(key) = idem_key.as_deref() {
+        store_idempotent_response(
+            &state.db,
+            key,
+            "POST",
+            "/api/v1/ehs/work-permits",
+            StatusCode::CREATED,
+            &resp_body,
+        )
+        .await?;
+    }
+
+    Ok((StatusCode::CREATED, Json(resp_body)))
 }
 
 pub async fn transition_work_permit(

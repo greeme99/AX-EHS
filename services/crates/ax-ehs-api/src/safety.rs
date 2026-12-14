@@ -17,7 +17,12 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::AppState;
+use crate::{
+    idempotency::{
+        extract_idempotency_key, lookup_idempotent_response, store_idempotent_response,
+    },
+    AppState,
+};
 
 const READ_ROLES: &[&str] = &[
     "ehs:admin",
@@ -471,8 +476,14 @@ pub async fn create_incident(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<CreateIncidentReq>,
-) -> Result<(StatusCode, Json<ApiResponse<IncidentRow>>), ProblemDetail> {
+) -> Result<(StatusCode, Json<serde_json::Value>), ProblemDetail> {
     let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    let idem_key = extract_idempotency_key(&headers)?;
+    if let Some(key) = idem_key.as_deref() {
+        if let Some((status, cached)) = lookup_idempotent_response(&state.db, key).await? {
+            return Ok((status, Json(cached)));
+        }
+    }
     if req.incident_type != "ACCIDENT" && req.incident_type != "NEAR_MISS" {
         return Err(ProblemDetail::bad_request(
             "incidentType must be ACCIDENT or NEAR_MISS.",
@@ -548,23 +559,35 @@ pub async fn create_incident(
         ProblemDetail::internal()
     })?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(ApiResponse::ok(IncidentRow {
-            id,
-            company_code: company,
-            plant_code: req.plant_code,
-            incident_type: req.incident_type,
-            is_serious: req.is_serious,
-            title: req.title,
-            description: req.description,
-            occurred_at: req.occurred_at,
-            location_detail: req.location_detail,
-            reporter_emp_no: user.sub,
-            status: "REPORTED".to_string(),
-            created_at,
-        })),
-    ))
+    let resp_body = serde_json::to_value(ApiResponse::ok(IncidentRow {
+        id,
+        company_code: company,
+        plant_code: req.plant_code,
+        incident_type: req.incident_type,
+        is_serious: req.is_serious,
+        title: req.title,
+        description: req.description,
+        occurred_at: req.occurred_at,
+        location_detail: req.location_detail,
+        reporter_emp_no: user.sub,
+        status: "REPORTED".to_string(),
+        created_at,
+    }))
+    .map_err(|_| ProblemDetail::internal())?;
+
+    if let Some(key) = idem_key.as_deref() {
+        store_idempotent_response(
+            &state.db,
+            key,
+            "POST",
+            "/api/v1/ehs/incidents",
+            StatusCode::CREATED,
+            &resp_body,
+        )
+        .await?;
+    }
+
+    Ok((StatusCode::CREATED, Json(resp_body)))
 }
 
 pub async fn list_capas(

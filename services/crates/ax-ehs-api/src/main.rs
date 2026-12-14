@@ -1,5 +1,6 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod idempotency;
 mod outbox;
 mod p2;
 mod p3;

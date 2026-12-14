@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 0.7.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 준수, CAPA 완료 포함)
+  version: 0.8.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 Idempotency-Key 완결)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
