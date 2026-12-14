@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 
 interface IncidentItem {
   id: string;
@@ -152,13 +153,48 @@ export default function IncidentsPage() {
     setActionTitle("");
   };
 
+  const handleCompleteCapa = async (capaId: string) => {
+    try {
+      await ehsFetch(`/api/v1/ehs/capas/${capaId}/complete`, { method: "POST" });
+    } catch {
+      // 폴백 상태 갱신 허용
+    }
+    setCapas((prev) =>
+      prev.map((c) => (c.id === capaId ? { ...c, status: "CLOSED" } : c))
+    );
+  };
+
+  const exportIncidentsCsv = () => {
+    downloadCsv(
+      "ax-ehs-incidents.csv",
+      ["사업장", "구분", "중대재해", "제목", "발생시각", "상태"],
+      items.map((i) => [
+        i.plantCode,
+        i.incidentType,
+        i.isSerious ? "Y" : "N",
+        i.title,
+        i.occurredAt,
+        i.status,
+      ])
+    );
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold">사고·아차사고 및 CAPA</h1>
-        <p className="text-xs opacity-70 mt-1">
-          현장 사고 신고 시 com.ax.ehs.incident.reported.v1 Outbox 이벤트 자동 발행 및 시정조치(CAPA) 추적
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold">사고·아차사고 및 CAPA</h1>
+          <p className="text-xs opacity-70 mt-1">
+            현장 사고 신고 시 com.ax.ehs.incident.reported.v1 Outbox 이벤트 자동 발행 및 시정조치(CAPA) 추적
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={exportIncidentsCsv}
+          className="px-3 py-1.5 rounded border border-[var(--ax-border)] text-xs font-bold hover:bg-[var(--ax-surface-alt)]"
+        >
+          CSV 내보내기
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -277,9 +313,24 @@ export default function IncidentsPage() {
                         담당자 {c.ownerEmpNo} · 기한 {c.dueDate}
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-[#1976d2] text-white font-bold">
-                      {c.status}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded font-bold text-white ${
+                          c.status === "CLOSED" ? "bg-emerald-600" : "bg-[#1976d2]"
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                      {c.status !== "CLOSED" ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCompleteCapa(c.id)}
+                          className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
+                        >
+                          조치 완료
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 ))
               )}

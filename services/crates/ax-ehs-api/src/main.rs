@@ -114,6 +114,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/ehs/incidents/:id/capas",
             get(safety::list_capas).post(safety::create_capa),
         )
+        .route("/api/v1/ehs/capas/:id/complete", post(safety::complete_capa))
         .route("/api/v1/ehs/form-templates", get(p2::list_form_templates))
         .route("/api/v1/ehs/form-submissions", post(p2::submit_form))
         .route(

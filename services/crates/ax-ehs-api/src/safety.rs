@@ -680,3 +680,39 @@ pub async fn create_capa(
         })),
     ))
 }
+
+pub async fn complete_capa(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(capa_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ProblemDetail> {
+    let user = state
+        .jwt
+        .verify_headers(&headers, WRITE_SAFETY_ROLES)
+        .await?;
+    let company = user.company_code_or_default();
+
+    let affected = sqlx::query(
+        "UPDATE ehs.corrective_actions
+         SET status = 'CLOSED', completed_at = NOW()
+         WHERE id = $1 AND company_code = $2 AND status <> 'CLOSED'",
+    )
+    .bind(capa_id)
+    .bind(company)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to complete capa");
+        ProblemDetail::internal()
+    })?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(ProblemDetail::bad_request("Open CAPA not found."));
+    }
+
+    Ok(Json(ApiResponse::ok(json!({
+        "capaId": capa_id,
+        "status": "CLOSED"
+    }))))
+}

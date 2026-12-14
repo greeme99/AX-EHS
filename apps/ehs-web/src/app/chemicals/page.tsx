@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 
 interface ChemicalItem {
   id: string;
@@ -94,11 +95,34 @@ export default function ChemicalsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold">화학물질·SDS 및 규제 관리</h1>
-        <p className="text-xs opacity-70 mt-1">
-          MDM 품목 마스터 기반 CAS No · SDS · RoHS/REACH SVHC 관리 (규제 판정 시 PLM/WMS/QMS Outbox 발행)
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold">화학물질·SDS 및 규제 관리</h1>
+          <p className="text-xs opacity-70 mt-1">
+            MDM 품목 마스터 기반 CAS No · SDS · RoHS/REACH SVHC 관리 (규제 판정 시 PLM/WMS/QMS Outbox 발행)
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(
+              "ax-ehs-chemicals-rohs-reach.csv",
+              ["사업장", "품목코드", "화학물질명", "CAS No", "SDS버전", "RoHS적합", "REACH_SVHC"],
+              items.map((c) => [
+                c.plantCode,
+                c.itemCode,
+                c.chemicalName,
+                c.casNo,
+                c.sdsVersion,
+                c.rohsCompliant ? "Y" : "N",
+                c.reachSvhc ? "Y" : "N",
+              ])
+            )
+          }
+          className="px-3 py-1.5 rounded border border-[var(--ax-border)] text-xs font-bold hover:bg-[var(--ax-surface-alt)]"
+        >
+          CSV 내보내기
+        </button>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

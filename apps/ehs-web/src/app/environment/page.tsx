@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 
 interface WasteItem {
   id: string;
@@ -401,15 +402,37 @@ export default function EnvironmentPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
-            <div className="p-3 border-b border-[var(--ax-border)] flex items-center justify-between">
+            <div className="p-3 border-b border-[var(--ax-border)] flex items-center justify-between gap-2">
               <span className="text-sm font-bold">대기·수질·온실가스(Scope 1·2) 배출 실적</span>
-              <button
-                type="button"
-                onClick={() => void publishEisKpi()}
-                className="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold"
-              >
-                EIS KPI 이벤트 발행
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      "ax-ehs-esg-emissions.csv",
+                      ["사업장", "구분", "지표명", "측정값", "단위", "기준월"],
+                      emissions.map((e) => [
+                        e.plantCode,
+                        e.category,
+                        e.metricName,
+                        e.measuredValue,
+                        e.unit,
+                        e.recordedMonth,
+                      ])
+                    )
+                  }
+                  className="px-3 py-1 rounded border border-[var(--ax-border)] text-xs font-bold"
+                >
+                  CSV 내보내기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void publishEisKpi()}
+                  className="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold"
+                >
+                  EIS KPI 이벤트 발행
+                </button>
+              </div>
             </div>
             {kpiNotice ? (
               <div className="px-3 py-2 text-xs bg-[var(--ax-surface-alt)] font-semibold">
