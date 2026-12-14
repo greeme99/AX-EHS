@@ -207,3 +207,46 @@ async fn health_ready(
         }))),
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn openapi_spec_contains_all_core_routes() {
+        let spec = include_str!("../openapi.yaml");
+        let required_paths = [
+            "/api/v1/health/ready:",
+            "/api/v1/ehs/sites:",
+            "/api/v1/ehs/risk-assessments:",
+            "/api/v1/ehs/tbm:",
+            "/api/v1/ehs/incidents:",
+            "/api/v1/ehs/incidents/{id}/capas:",
+            "/api/v1/ehs/capas/{id}/complete:",
+            "/api/v1/ehs/form-templates:",
+            "/api/v1/ehs/form-submissions:",
+            "/api/v1/ehs/work-permits:",
+            "/api/v1/ehs/work-permits/{id}/transition:",
+            "/api/v1/ehs/chemicals:",
+            "/api/v1/ehs/waste-manifests:",
+            "/api/v1/ehs/alerts:",
+            "/api/v1/ehs/alerts/{id}/ack:",
+            "/api/v1/ehs/alerts/{id}/resolve:",
+            "/api/v1/ehs/inspections:",
+            "/api/v1/ehs/emissions:",
+            "/api/v1/ehs/analytics/kpi:",
+            "/api/v1/ehs/analytics/kpi/publish:",
+            "/api/v1/internal/events/mdm-org-updated:",
+            "/api/v1/internal/events/mdm-item-upserted:",
+            "/api/v1/internal/events/mdm-partner-upserted:",
+            "/api/v1/internal/events/hrp-employee-synced:",
+            "/api/v1/internal/events/ai-vision-alert:",
+            "/api/v1/internal/outbox/dispatch:",
+            "/api/v1/internal/sync/bootstrap:",
+        ];
+        for path in required_paths {
+            assert!(
+                spec.contains(path),
+                "openapi.yaml missing documented route {path}"
+            );
+        }
+    }
+}

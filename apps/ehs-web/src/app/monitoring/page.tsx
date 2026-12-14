@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 
 interface AlertItem {
   id: string;
@@ -123,11 +124,34 @@ export default function MonitoringPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold">현장 관제·설비 점검</h1>
-        <p className="text-xs opacity-70 mt-1">
-          ax-ehs-ingest(배터리·클린룸 IoT) 및 AI Platform CCTV 경보(ADR-008) 실시간 대응과 특수 소화설비 점검
-        </p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold">현장 관제·설비 점검</h1>
+          <p className="text-xs opacity-70 mt-1">
+            ax-ehs-ingest(배터리·클린룸 IoT) 및 AI Platform CCTV 경보(ADR-008) 실시간 대응과 특수 소화설비 점검
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            downloadCsv(
+              "ax-ehs-alerts.csv",
+              ["사업장", "출처", "설비/구역", "지표", "측정값", "등급", "상태"],
+              alerts.map((a) => [
+                a.plantCode,
+                a.sourceType,
+                a.machineCode ?? "",
+                a.metric,
+                a.measuredValue ?? "",
+                a.severity,
+                a.status,
+              ])
+            )
+          }
+          className="px-3 py-1.5 rounded border border-[var(--ax-border)] text-xs font-bold hover:bg-[var(--ax-surface-alt)]"
+        >
+          경보 CSV 내보내기
+        </button>
       </div>
 
       <section className="rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">

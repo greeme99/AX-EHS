@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { downloadCsv } from "@/lib/csv";
 
 interface RiskRow {
   id: string;
@@ -277,6 +278,53 @@ export default function SafetyPage() {
             }`}
           >
             고위험 작업허가 PTW ({permits.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "risk") {
+                downloadCsv(
+                  "ax-ehs-risk-assessments.csv",
+                  ["사업장", "공정", "제목", "위험요인", "빈도", "강도", "상태"],
+                  risks.map((r) => [
+                    r.plantCode,
+                    r.workCenterCode ?? "",
+                    r.title,
+                    r.hazardFactor,
+                    r.likelihood,
+                    r.severity,
+                    r.status,
+                  ])
+                );
+              } else if (tab === "tbm") {
+                downloadCsv(
+                  "ax-ehs-tbm.csv",
+                  ["사업장", "일자", "주제", "참석인원", "리더"],
+                  tbms.map((t) => [
+                    t.plantCode,
+                    t.meetingDate,
+                    t.topic,
+                    t.attendeeCount,
+                    t.leaderEmpNo,
+                  ])
+                );
+              } else {
+                downloadCsv(
+                  "ax-ehs-work-permits.csv",
+                  ["사업장", "작업유형", "작업구역", "도급사", "상태"],
+                  permits.map((p) => [
+                    p.plantCode,
+                    p.permitType,
+                    p.workLocation,
+                    p.contractorPartnerCode ?? "자체",
+                    p.status,
+                  ])
+                );
+              }
+            }}
+            className="px-3 py-1.5 rounded border border-[var(--ax-border)] text-xs font-bold hover:bg-[var(--ax-surface-alt)]"
+          >
+            CSV 내보내기
           </button>
         </div>
       </div>
