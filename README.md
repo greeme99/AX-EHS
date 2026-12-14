@@ -16,7 +16,20 @@ AX-EHS는 국내외 7개 제조사업장(국내 3 · 해외 4)과 다품종 사�
 | 이벤트 토큰 | `ehs` (`com.ax.ehs.{entity}.{action}.v1`) | `STD-ARC-05` |
 | 기준정보 회사코드 | `company_code = AX`, 기본 사업장 `P01` (다사업장 `P01`~`P07` 확장) | `STD-ARC-11`, `STD-ARC-13` |
 | 백엔드 스택 | **확정** — Rust 2021 · Cargo Workspace 멀티 Crate (`ehs-core`, `ehs-master-sync`, `ehs-forms`, `ehs-domain`, `ax-ehs-api`, `ax-ehs-ingest`) · Axum 0.7 · sqlx 0.8 · Tokio | 사용자 확정 (`STD-ARC-10` 등재) |
-| 저장소 전략 | 독립 Git 저장소 (`AX-EHS/`, `main` 브랜치 — 원격 확정 시 `AX-EP` 서브모듈 편입) | 사용자 확정 |
+| 저장소 전략 | 독립 Git 저장소 (https://github.com/greeme99/AX-EHS · `main` 브랜치 · GitHub Actions CI) | 사용자 확정 |
+
+## 실행 및 검증 명령
+
+```bash
+# 1. Rust 6-Crate Zero-Warning 린트 및 단위 테스트 (12 tests)
+cd services && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+
+# 2. Next.js 16 타입체크 및 standalone 프로덕션 빌드
+cd apps/ehs-web && npm run typecheck && npm run build
+
+# 3. 전 구간(:4150 API · :4151 Ingest · :3014 Web · STD-UI-07) 원클릭 E2E 스모크 검증
+bash scripts/smoke-ehs.sh
+```
 
 ## 프로젝트 문서
 

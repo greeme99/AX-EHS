@@ -264,11 +264,17 @@ pub async fn create_risk_assessment(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<CreateRiskAssessmentReq>,
-) -> Result<(StatusCode, Json<ApiResponse<RiskAssessmentRow>>), ProblemDetail> {
+) -> Result<(StatusCode, Json<serde_json::Value>), ProblemDetail> {
     let user = state
         .jwt
         .verify_headers(&headers, WRITE_SAFETY_ROLES)
         .await?;
+    let idem_key = extract_idempotency_key(&headers)?;
+    if let Some(key) = idem_key.as_deref() {
+        if let Some((status, cached)) = lookup_idempotent_response(&state.db, key).await? {
+            return Ok((status, Json(cached)));
+        }
+    }
     if !(1..=5).contains(&req.likelihood) || !(1..=5).contains(&req.severity) {
         return Err(ProblemDetail::bad_request(
             "likelihood and severity must be between 1 and 5.",
@@ -307,26 +313,38 @@ pub async fn create_risk_assessment(
         ProblemDetail::internal()
     })?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(ApiResponse::ok(RiskAssessmentRow {
-            id,
-            company_code: company,
-            plant_code: req.plant_code,
-            work_center_code: req.work_center_code,
-            machine_code: req.machine_code,
-            title: req.title,
-            hazard_factor: req.hazard_factor,
-            likelihood: req.likelihood,
-            severity: req.severity,
-            risk_score: row.get("risk_score"),
-            risk_grade: risk_grade(req.likelihood, req.severity).to_string(),
-            mitigation_plan: req.mitigation_plan,
-            status: "DRAFT".to_string(),
-            assessor_emp_no: user.sub,
-            created_at: row.get("created_at"),
-        })),
-    ))
+    let resp_body = serde_json::to_value(ApiResponse::ok(RiskAssessmentRow {
+        id,
+        company_code: company,
+        plant_code: req.plant_code,
+        work_center_code: req.work_center_code,
+        machine_code: req.machine_code,
+        title: req.title,
+        hazard_factor: req.hazard_factor,
+        likelihood: req.likelihood,
+        severity: req.severity,
+        risk_score: row.get("risk_score"),
+        risk_grade: risk_grade(req.likelihood, req.severity).to_string(),
+        mitigation_plan: req.mitigation_plan,
+        status: "DRAFT".to_string(),
+        assessor_emp_no: user.sub,
+        created_at: row.get("created_at"),
+    }))
+    .map_err(|_| ProblemDetail::internal())?;
+
+    if let Some(key) = idem_key.as_deref() {
+        store_idempotent_response(
+            &state.db,
+            key,
+            "POST",
+            "/api/v1/ehs/risk-assessments",
+            StatusCode::CREATED,
+            &resp_body,
+        )
+        .await?;
+    }
+
+    Ok((StatusCode::CREATED, Json(resp_body)))
 }
 
 pub async fn list_tbm(

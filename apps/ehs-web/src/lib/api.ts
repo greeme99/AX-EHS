@@ -24,6 +24,10 @@ export async function ehsFetch<T>(
 ): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Content-Type", "application/json");
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (method === "POST" && !headers.has("Idempotency-Key") && typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    headers.set("Idempotency-Key", crypto.randomUUID());
+  }
   const token = explicitToken ?? getAccessToken();
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);

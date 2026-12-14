@@ -702,8 +702,14 @@ pub async fn create_waste_manifest(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<CreateWasteManifestReq>,
-) -> Result<(StatusCode, Json<ApiResponse<WasteManifestRow>>), ProblemDetail> {
+) -> Result<(StatusCode, Json<Value>), ProblemDetail> {
     let user = state.jwt.verify_headers(&headers, ENV_WRITE_ROLES).await?;
+    let idem_key = extract_idempotency_key(&headers)?;
+    if let Some(key) = idem_key.as_deref() {
+        if let Some((status, cached)) = lookup_idempotent_response(&state.db, key).await? {
+            return Ok((status, Json(cached)));
+        }
+    }
     if req.quantity_kg <= 0.0 || req.waste_code.trim().is_empty() {
         return Err(ProblemDetail::bad_request(
             "wasteCode is required and quantityKg must be positive.",
@@ -734,19 +740,31 @@ pub async fn create_waste_manifest(
         ProblemDetail::internal()
     })?;
 
-    Ok((
-        StatusCode::CREATED,
-        Json(ApiResponse::ok(WasteManifestRow {
-            id,
-            company_code: company,
-            plant_code: req.plant_code,
-            waste_code: req.waste_code,
-            waste_name: req.waste_name,
-            quantity_kg: req.quantity_kg,
-            vendor_partner_code: req.vendor_partner_code,
-            allbaro_slip_no: req.allbaro_slip_no,
-            disposed_at: req.disposed_at,
-            status: "ISSUED".to_string(),
-        })),
-    ))
+    let resp_body = serde_json::to_value(ApiResponse::ok(WasteManifestRow {
+        id,
+        company_code: company,
+        plant_code: req.plant_code,
+        waste_code: req.waste_code,
+        waste_name: req.waste_name,
+        quantity_kg: req.quantity_kg,
+        vendor_partner_code: req.vendor_partner_code,
+        allbaro_slip_no: req.allbaro_slip_no,
+        disposed_at: req.disposed_at,
+        status: "ISSUED".to_string(),
+    }))
+    .map_err(|_| ProblemDetail::internal())?;
+
+    if let Some(key) = idem_key.as_deref() {
+        store_idempotent_response(
+            &state.db,
+            key,
+            "POST",
+            "/api/v1/ehs/waste-manifests",
+            StatusCode::CREATED,
+            &resp_body,
+        )
+        .await?;
+    }
+
+    Ok((StatusCode::CREATED, Json(resp_body)))
 }
