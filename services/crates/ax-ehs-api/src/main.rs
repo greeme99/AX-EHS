@@ -117,7 +117,14 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/ehs/capas/:id/complete", post(safety::complete_capa))
         .route("/api/v1/ehs/form-templates", get(p2::list_form_templates))
-        .route("/api/v1/ehs/form-submissions", post(p2::submit_form))
+        .route(
+            "/api/v1/ehs/form-submissions",
+            get(p2::list_form_submissions).post(p2::submit_form),
+        )
+        .route(
+            "/api/v1/ehs/form-submissions/:id/review",
+            post(p2::review_form_submission),
+        )
         .route(
             "/api/v1/ehs/work-permits",
             get(p2::list_work_permits).post(p2::create_work_permit),
@@ -224,6 +231,7 @@ mod tests {
             "/api/v1/ehs/capas/{id}/complete:",
             "/api/v1/ehs/form-templates:",
             "/api/v1/ehs/form-submissions:",
+            "/api/v1/ehs/form-submissions/{id}/review:",
             "/api/v1/ehs/work-permits:",
             "/api/v1/ehs/work-permits/{id}/transition:",
             "/api/v1/ehs/chemicals:",

@@ -6,7 +6,11 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use ehs_core::{events::CloudEvent, problem::ProblemDetail, ApiResponse};
+use ehs_core::{
+    events::{CloudEvent, EVT_SAFETY_ALERT_TRIGGERED},
+    problem::ProblemDetail,
+    ApiResponse,
+};
 use ehs_master_sync::verify_internal_secret;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -262,6 +266,11 @@ pub async fn create_inspection(
 
     let id = Uuid::new_v4();
     let company = user.company_code_or_default().to_string();
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to begin inspection tx");
+        ProblemDetail::internal()
+    })?;
+
     sqlx::query(
         "INSERT INTO ehs.facility_inspections
             (id, company_code, plant_code, machine_code, facility_type, inspected_at, result, notes, inspector_emp_no)
@@ -276,10 +285,64 @@ pub async fn create_inspection(
     .bind(&req.result)
     .bind(&req.notes)
     .bind(&user.sub)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await
     .map_err(|e| {
         tracing::error!(error = %e, "failed to insert facility_inspection");
+        ProblemDetail::internal()
+    })?;
+
+    // 현장 안전 폐루프: 특수 소화설비·클린룸 점검 부적합(FAIL) 시 자동 안전 경보 + Outbox 발행
+    if req.result == "FAIL" {
+        let alert_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ehs.safety_alerts
+                (id, company_code, plant_code, machine_code, source_type, metric, severity, status)
+             VALUES ($1, $2, $3, $4, 'INSPECTION', $5, 'WARNING', 'OPEN')",
+        )
+        .bind(alert_id)
+        .bind(&company)
+        .bind(&req.plant_code)
+        .bind(req.machine_code.trim())
+        .bind(format!("{}_FAIL", req.facility_type))
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to auto-create inspection failure alert");
+            ProblemDetail::internal()
+        })?;
+
+        let evt = CloudEvent::new(
+            EVT_SAFETY_ALERT_TRIGGERED,
+            json!({
+                "alertId": alert_id,
+                "companyCode": company,
+                "plantCode": req.plant_code,
+                "machineCode": req.machine_code,
+                "sourceType": "INSPECTION",
+                "facilityType": req.facility_type,
+                "severity": "WARNING"
+            }),
+        );
+        let payload = serde_json::to_value(&evt).map_err(|_| ProblemDetail::internal())?;
+        sqlx::query(
+            "INSERT INTO ehs.outbox_events (id, event_type, aggregate_type, aggregate_id, payload, status)
+             VALUES ($1, $2, 'SAFETY_ALERT', $3, $4, 'PENDING')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(EVT_SAFETY_ALERT_TRIGGERED)
+        .bind(alert_id.to_string())
+        .bind(payload)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to insert inspection alert outbox");
+            ProblemDetail::internal()
+        })?;
+    }
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!(error = %e, "failed to commit inspection tx");
         ProblemDetail::internal()
     })?;
 

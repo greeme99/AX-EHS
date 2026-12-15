@@ -33,6 +33,16 @@ interface EmissionItem {
   recordedMonth: string;
 }
 
+interface SubmissionItem {
+  id: string;
+  plantCode: string;
+  templateCode: string;
+  templateVersion: number;
+  approvalStatus: "SUBMITTED" | "APPROVED" | "REJECTED";
+  submittedBy: string;
+  createdAt: string;
+}
+
 const FALLBACK_TEMPLATES: TemplateItem[] = [
   {
     templateCode: "KR_SAPA_OBLIGATION",
@@ -83,6 +93,7 @@ export default function EnvironmentPage() {
   const [tab, setTab] = useState<"waste" | "forms" | "esg">("waste");
   const [manifests, setManifests] = useState<WasteItem[]>(FALLBACK_WASTE);
   const [templates, setTemplates] = useState<TemplateItem[]>(FALLBACK_TEMPLATES);
+  const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
   const [emissions, setEmissions] = useState<EmissionItem[]>(FALLBACK_EMISSIONS);
 
   const [selectedCode, setSelectedCode] = useState(FALLBACK_TEMPLATES[0].templateCode);
@@ -103,13 +114,15 @@ export default function EnvironmentPage() {
     const plant = getActivePlantParam();
     const qs = plant ? `?plantCode=${encodeURIComponent(plant)}` : "";
     try {
-      const [wList, tList, eList] = await Promise.all([
+      const [wList, tList, eList, sList] = await Promise.all([
         ehsFetch<WasteItem[]>(`/api/v1/ehs/waste-manifests${qs}`),
         ehsFetch<TemplateItem[]>("/api/v1/ehs/form-templates"),
         ehsFetch<EmissionItem[]>(`/api/v1/ehs/emissions${qs}`),
+        ehsFetch<SubmissionItem[]>(`/api/v1/ehs/form-submissions${qs}`),
       ]);
       setManifests(wList);
       setEmissions(eList);
+      setSubmissions(sList);
       if (tList.length > 0) {
         setTemplates(tList);
         setSelectedCode(tList[0].templateCode);
@@ -183,11 +196,29 @@ export default function EnvironmentPage() {
       });
       setFormNotice("동적 법정 서식이 검증 및 제출되었습니다.");
       setFormValues({});
+      void loadData();
     } catch (err: unknown) {
       setFormNotice(
         err instanceof Error ? err.message : "제출 실패 (SSO 로그인 상태를 확인하세요)"
       );
     }
+  };
+
+  const reviewSubmission = async (
+    id: string,
+    decision: "APPROVED" | "REJECTED"
+  ) => {
+    try {
+      await ehsFetch(`/api/v1/ehs/form-submissions/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      });
+    } catch {
+      // 폴백 상태 갱신 허용
+    }
+    setSubmissions((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, approvalStatus: decision } : s))
+    );
   };
 
   const addEmission = async (e: React.FormEvent) => {
@@ -397,6 +428,53 @@ export default function EnvironmentPage() {
             >
               동적 서식 검증 및 제출
             </button>
+
+            <div className="pt-4 border-t border-[var(--ax-border)] space-y-2">
+              <div className="text-xs font-bold">제출 이력 ({submissions.length}건)</div>
+              {submissions.length === 0 ? (
+                <div className="text-xs opacity-65">제출된 동적 서식 이력이 없습니다.</div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="bg-[var(--ax-surface-alt)] text-left">
+                    <tr>
+                      <th className="p-2">사업장</th>
+                      <th className="p-2">서식 코드</th>
+                      <th className="p-2">상태</th>
+                      <th className="p-2">검토</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {submissions.map((s) => (
+                      <tr key={s.id} className="border-t border-[var(--ax-border)]">
+                        <td className="p-2 font-semibold">{s.plantCode}</td>
+                        <td className="p-2 font-mono">{s.templateCode}</td>
+                        <td className="p-2 font-bold">{s.approvalStatus}</td>
+                        <td className="p-2 space-x-1">
+                          {s.approvalStatus === "SUBMITTED" ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void reviewSubmission(s.id, "APPROVED")}
+                                className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
+                              >
+                                승인
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void reviewSubmission(s.id, "REJECTED")}
+                                className="px-2 py-0.5 rounded bg-red-600 text-white font-semibold"
+                              >
+                                반려
+                              </button>
+                            </>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </form>
         </div>
       ) : (

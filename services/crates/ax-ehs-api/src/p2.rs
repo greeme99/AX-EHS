@@ -65,6 +65,25 @@ pub struct SubmitFormReq {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FormSubmissionRow {
+    pub id: Uuid,
+    pub company_code: String,
+    pub plant_code: String,
+    pub template_code: String,
+    pub template_version: i32,
+    pub approval_status: String,
+    pub submitted_by: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewFormReq {
+    pub decision: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkPermitRow {
     pub id: Uuid,
     pub company_code: String,
@@ -286,6 +305,92 @@ pub async fn submit_form(
             "approvalStatus": "SUBMITTED"
         }))),
     ))
+}
+
+pub async fn list_form_submissions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<PlantFilter>,
+) -> Result<Json<ApiResponse<Vec<FormSubmissionRow>>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, READ_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let rows = sqlx::query(
+        "SELECT id, company_code, plant_code, template_code, template_version,
+                approval_status, submitted_by, created_at
+         FROM ehs.form_submissions
+         WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
+         ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(company)
+    .bind(filter.plant_code.as_deref())
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to list form_submissions");
+        ProblemDetail::internal()
+    })?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| FormSubmissionRow {
+            id: r.get("id"),
+            company_code: r.get("company_code"),
+            plant_code: r.get("plant_code"),
+            template_code: r.get("template_code"),
+            template_version: r.get("template_version"),
+            approval_status: r.get("approval_status"),
+            submitted_by: r.get("submitted_by"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+pub async fn review_form_submission(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(submission_id): Path<Uuid>,
+    Json(req): Json<ReviewFormReq>,
+) -> Result<Json<ApiResponse<Value>>, ProblemDetail> {
+    let user = state
+        .jwt
+        .verify_headers(&headers, PTW_APPROVE_ROLES)
+        .await?;
+    if req.decision != "APPROVED" && req.decision != "REJECTED" {
+        return Err(ProblemDetail::bad_request(
+            "decision must be APPROVED or REJECTED.",
+        ));
+    }
+    let company = user.company_code_or_default();
+
+    let affected = sqlx::query(
+        "UPDATE ehs.form_submissions
+         SET approval_status = $1
+         WHERE id = $2 AND company_code = $3 AND approval_status = 'SUBMITTED'",
+    )
+    .bind(&req.decision)
+    .bind(submission_id)
+    .bind(company)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to review form_submission");
+        ProblemDetail::internal()
+    })?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(ProblemDetail::bad_request(
+            "Submitted form not found for review.",
+        ));
+    }
+
+    Ok(Json(ApiResponse::ok(json!({
+        "submissionId": submission_id,
+        "approvalStatus": req.decision
+    }))))
 }
 
 pub async fn list_work_permits(

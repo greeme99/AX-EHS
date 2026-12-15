@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 0.8.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (STD-ARC-04 Idempotency-Key 완결)
+  version: 0.9.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API 계약 (서식 승인·점검 부적합 자동 경보 포함)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -174,12 +174,23 @@ paths:
       responses:
         "200": { description: 활성 템플릿 목록 }
   /api/v1/ehs/form-submissions:
+    get:
+      summary: 동적 법정 서식 제출 이력 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 제출 이력 목록 }
     post:
       summary: 동적 법정 서식 검증(ehs-forms) 및 제출
       security: [{ bearerAuth: [] }]
       responses:
         "201": { description: 제출 완료 }
         "400": { description: 필수 필드 누락 (RFC 9457) }
+  /api/v1/ehs/form-submissions/{id}/review:
+    post:
+      summary: 제출된 동적 법정 서식 승인(APPROVED)/반려(REJECTED)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 검토 완료 }
   /api/v1/ehs/work-permits:
     get:
       summary: 고위험 작업허가(PTW) 목록 조회
