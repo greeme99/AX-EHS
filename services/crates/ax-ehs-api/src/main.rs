@@ -1,5 +1,6 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod amp;
 mod attachments;
 mod idempotency;
 mod outbox;
@@ -29,6 +30,7 @@ pub struct AppState {
     pub jwt: JwtVerifier,
     pub internal_event_secret: String,
     pub mdm_base_url: String,
+    pub amp_base_url: String,
     pub attachments_dir: String,
     pub http: reqwest::Client,
     pub outbox: outbox::OutboxRelayConfig,
@@ -56,6 +58,8 @@ async fn main() {
         .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
     let mdm_base_url =
         std::env::var("MDM_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:4010".to_string());
+    let amp_base_url =
+        std::env::var("AMP_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:4120".to_string());
     let attachments_dir = std::env::var("ATTACHMENTS_DIR")
         .unwrap_or_else(|_| "/tmp/ax-ehs-attachments".to_string());
     let archive_url = std::env::var("ARCHIVE_URL").ok().filter(|s| !s.is_empty());
@@ -83,6 +87,7 @@ async fn main() {
         jwt: JwtVerifier::new(issuer, audience),
         internal_event_secret,
         mdm_base_url,
+        amp_base_url,
         attachments_dir,
         http: reqwest::Client::new(),
         outbox: outbox_cfg,
@@ -155,6 +160,8 @@ pub fn build_router(state: AppState) -> Router {
             get(p2::list_waste_manifests).post(p2::create_waste_manifest),
         )
         .route("/api/v1/ehs/alerts", get(p3::list_alerts))
+        .route("/api/v1/ehs/alerts/feed", get(p3::list_alert_feed))
+        .route("/api/v1/ehs/approvals/delegate", get(amp::get_approver_delegate))
         .route("/api/v1/ehs/alerts/:id/ack", post(p3::ack_alert))
         .route("/api/v1/ehs/alerts/:id/resolve", post(p3::resolve_alert))
         .route(
@@ -271,6 +278,8 @@ mod tests {
             "/api/v1/ehs/chemicals/{id}/usage:",
             "/api/v1/ehs/waste-manifests:",
             "/api/v1/ehs/alerts:",
+            "/api/v1/ehs/alerts/feed:",
+            "/api/v1/ehs/approvals/delegate:",
             "/api/v1/ehs/alerts/{id}/ack:",
             "/api/v1/ehs/alerts/{id}/resolve:",
             "/api/v1/ehs/inspections:",

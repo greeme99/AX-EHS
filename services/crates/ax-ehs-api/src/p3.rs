@@ -134,6 +134,56 @@ pub async fn list_alerts(
     Ok(Json(ApiResponse::ok(items)))
 }
 
+/// STD-UI-09: window.AX_NOTIFICATIONS 표준 스키마로 활성 안전 경보 피드를 반환한다.
+pub async fn list_alert_feed(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(filter): Query<PlantFilter>,
+) -> Result<Json<ApiResponse<Vec<Value>>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, READ_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let rows = sqlx::query(
+        "SELECT id, plant_code, machine_code, source_type, metric, severity, created_at
+         FROM ehs.safety_alerts
+         WHERE company_code = $1 AND status IN ('OPEN','ACK')
+           AND ($2::text IS NULL OR plant_code = $2)
+         ORDER BY created_at DESC LIMIT 10",
+    )
+    .bind(company)
+    .bind(filter.plant_code.as_deref())
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to load alert feed");
+        ProblemDetail::internal()
+    })?;
+
+    let feed = rows
+        .into_iter()
+        .map(|r| {
+            let id: Uuid = r.get("id");
+            let plant: String = r.get("plant_code");
+            let machine: Option<String> = r.get("machine_code");
+            let source: String = r.get("source_type");
+            let metric: String = r.get("metric");
+            let severity: String = r.get("severity");
+            let created_at: DateTime<Utc> = r.get("created_at");
+            json!({
+                "id": format!("ehs-alert-{id}"),
+                "kind": "alert",
+                "tag": format!("EHS-{severity}"),
+                "title": format!("[{plant}] {} {metric}", machine.unwrap_or(source)),
+                "desc": "현장 관제·점검 화면에서 확인 및 조치하세요.",
+                "time": created_at.format("%m-%d %H:%M").to_string(),
+                "url": "/monitoring"
+            })
+        })
+        .collect();
+
+    Ok(Json(ApiResponse::ok(feed)))
+}
+
 pub async fn ack_alert(
     State(state): State<AppState>,
     headers: HeaderMap,

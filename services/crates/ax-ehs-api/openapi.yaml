@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 1.1.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.1 (법정 증적 첨부파일 포함, 32개 라우트)
+  version: 1.2.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.2 (실시간 경보 피드·AX-AMP 위임 포함, 34개 라우트)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -255,6 +255,18 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: 안전 경보 목록 }
+  /api/v1/ehs/alerts/feed:
+    get:
+      summary: STD-UI-09 window.AX_NOTIFICATIONS 표준 활성 경보 알림 피드 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 알림 피드 목록 }
+  /api/v1/ehs/approvals/delegate:
+    get:
+      summary: AX-AMP 부재 위임 승인자 조회 (AMP 미기동 시 원 승인자 안전 폴백)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 유효 승인자 및 폴백 여부 }
   /api/v1/ehs/alerts/{id}/ack:
     post:
       summary: 안전 경보 확인(ACK) 처리

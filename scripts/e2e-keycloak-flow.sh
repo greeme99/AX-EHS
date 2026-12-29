@@ -293,6 +293,14 @@ try:
         dl_bytes = r.read()
     check("12. 법정 증적 SDS PDF 업로드 → SHA256·다운로드 바이트 일치", up_st == 201 and dl_bytes == pdf_bytes, f"st={up_st}")
 
+    st_f, feed = http_json(f"{API}/api/v1/ehs/alerts/feed?plantCode=P01", headers=auth_hdr)
+    st_d, dlg = http_json(f"{API}/api/v1/ehs/approvals/delegate?empNo=EMP-001", headers=auth_hdr)
+    check(
+        "13. /alerts/feed (STD-UI-09) 및 /approvals/delegate (AMP 안전 폴백)",
+        st_f == 200 and isinstance(feed["data"], list) and st_d == 200 and dlg["data"]["effectiveApproverEmpNo"] == "EMP-001",
+        f"{st_f}/{st_d} {dlg}",
+    )
+
 finally:
     if user_id:
         http_json(f"{KC}/admin/realms/{REALM}/users/{user_id}", method="DELETE", headers=admin_hdr)

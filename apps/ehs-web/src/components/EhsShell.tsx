@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getAuthUser, logoutKeycloak } from "@/lib/auth";
+import { ehsFetch } from "@/lib/api";
 import { DICT, EhsLang, getStoredLang, resolveLang } from "@/lib/i18n";
 
 declare global {
@@ -124,7 +125,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
     window.AX_LOGOUT = async () => {
       await logoutKeycloak();
     };
-    window.AX_NOTIFICATIONS = [
+    const defaultNotice = [
       {
         id: "ehs-live-1",
         kind: "alert",
@@ -137,7 +138,25 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
         url: authUser ? "/" : "/login",
       },
     ];
+    window.AX_NOTIFICATIONS = defaultNotice;
     window.AXCommon?.refreshNotifications?.();
+
+    if (!authUser) return;
+    const qs = site === "ALL" ? "" : `?plantCode=${encodeURIComponent(site)}`;
+    const syncFeed = async () => {
+      try {
+        const feed = await ehsFetch<NonNullable<Window["AX_NOTIFICATIONS"]>>(
+          `/api/v1/ehs/alerts/feed${qs}`
+        );
+        window.AX_NOTIFICATIONS = feed.length > 0 ? feed : defaultNotice;
+        window.AXCommon?.refreshNotifications?.();
+      } catch {
+        // 오프라인 시 기존 알림 유지
+      }
+    };
+    void syncFeed();
+    const timer = window.setInterval(() => void syncFeed(), 15000);
+    return () => window.clearInterval(timer);
   }, [site]);
 
   if (pathname === "/login" || pathname === "/auth/callback") {
