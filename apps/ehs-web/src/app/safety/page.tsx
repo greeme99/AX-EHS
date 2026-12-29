@@ -154,6 +154,20 @@ export default function SafetyPage() {
     setHazardFactor("");
   };
 
+  const reviewRisk = async (id: string, nextStatus: "APPROVED" | "CLOSED") => {
+    try {
+      await ehsFetch(`/api/v1/ehs/risk-assessments/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({ nextStatus }),
+      });
+    } catch {
+      // 폴백 상태 갱신 허용
+    }
+    setRisks((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r))
+    );
+  };
+
   const addTbm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!tbmTopic.trim()) return;
@@ -358,7 +372,27 @@ export default function SafetyPage() {
                           {badge.label}
                         </span>
                       </td>
-                      <td className="p-2.5">{r.status}</td>
+                      <td className="p-2.5 space-x-1">
+                        <span className="font-semibold">{r.status}</span>
+                        {r.status === "DRAFT" ? (
+                          <button
+                            type="button"
+                            onClick={() => void reviewRisk(r.id, "APPROVED")}
+                            className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
+                          >
+                            승인
+                          </button>
+                        ) : null}
+                        {r.status === "APPROVED" ? (
+                          <button
+                            type="button"
+                            onClick={() => void reviewRisk(r.id, "CLOSED")}
+                            className="px-2 py-0.5 rounded bg-slate-600 text-white font-semibold"
+                          >
+                            마감
+                          </button>
+                        ) : null}
+                      </td>
                     </tr>
                   );
                 })}

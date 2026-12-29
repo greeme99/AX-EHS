@@ -1,5 +1,5 @@
 "use client";
-// AX-EHS 화학물질·SDS 및 RoHS/REACH 규제 관리 화면으로 /api/v1/ehs/chemicals 실 API와 연동한다.
+// AX-EHS 화학물질·SDS, RoHS/REACH 규제 및 유해화학물질 입출고·취급 대장 화면을 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
@@ -14,6 +14,17 @@ interface ChemicalItem {
   sdsVersion: string;
   rohsCompliant: boolean;
   reachSvhc: boolean;
+}
+
+interface UsageLogItem {
+  id: string;
+  chemicalId: string;
+  txType: "IN" | "USE" | "DISPOSE";
+  quantity: number;
+  unit: string;
+  handlerEmpNo: string;
+  workNote?: string | null;
+  loggedAt: string;
 }
 
 const FALLBACK_CHEMICALS: ChemicalItem[] = [
@@ -31,10 +42,18 @@ const FALLBACK_CHEMICALS: ChemicalItem[] = [
 
 export default function ChemicalsPage() {
   const [items, setItems] = useState<ChemicalItem[]>(FALLBACK_CHEMICALS);
+  const [selected, setSelected] = useState<ChemicalItem | null>(FALLBACK_CHEMICALS[0]);
+  const [usageLogs, setUsageLogs] = useState<UsageLogItem[]>([]);
+
   const [itemCode, setItemCode] = useState("");
   const [chemicalName, setChemicalName] = useState("");
   const [casNo, setCasNo] = useState("");
   const [reachSvhc, setReachSvhc] = useState(false);
+
+  const [txType, setTxType] = useState<"IN" | "USE" | "DISPOSE">("USE");
+  const [quantity, setQuantity] = useState(20);
+  const [unit, setUnit] = useState("L");
+  const [workNote, setWorkNote] = useState("");
 
   const loadChemicals = useCallback(async () => {
     const plant = getActivePlantParam();
@@ -42,8 +61,18 @@ export default function ChemicalsPage() {
     try {
       const data = await ehsFetch<ChemicalItem[]>(`/api/v1/ehs/chemicals${qs}`);
       setItems(data);
+      if (data.length > 0) setSelected(data[0]);
     } catch {
       // 미인증·오프라인 시 폴백 유지
+    }
+  }, []);
+
+  const loadUsage = useCallback(async (chemicalId: string) => {
+    try {
+      const data = await ehsFetch<UsageLogItem[]>(`/api/v1/ehs/chemicals/${chemicalId}/usage`);
+      setUsageLogs(data);
+    } catch {
+      setUsageLogs([]);
     }
   }, []);
 
@@ -53,6 +82,10 @@ export default function ChemicalsPage() {
     window.addEventListener("ehs-site-change", onSite);
     return () => window.removeEventListener("ehs-site-change", onSite);
   }, [loadChemicals]);
+
+  useEffect(() => {
+    if (selected) void loadUsage(selected.id);
+  }, [selected, loadUsage]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,20 +105,20 @@ export default function ChemicalsPage() {
         }),
       });
       setItems((prev) => [created, ...prev]);
+      setSelected(created);
     } catch {
-      setItems((prev) => [
-        {
-          id: `chem-${Date.now()}`,
-          plantCode,
-          itemCode: itemCode.trim(),
-          chemicalName: chemicalName.trim(),
-          casNo: casNo.trim(),
-          sdsVersion: "v1.0",
-          rohsCompliant: true,
-          reachSvhc,
-        },
-        ...prev,
-      ]);
+      const local: ChemicalItem = {
+        id: `chem-${Date.now()}`,
+        plantCode,
+        itemCode: itemCode.trim(),
+        chemicalName: chemicalName.trim(),
+        casNo: casNo.trim(),
+        sdsVersion: "v1.0",
+        rohsCompliant: true,
+        reachSvhc,
+      };
+      setItems((prev) => [local, ...prev]);
+      setSelected(local);
     }
     setItemCode("");
     setChemicalName("");
@@ -93,13 +126,48 @@ export default function ChemicalsPage() {
     setReachSvhc(false);
   };
 
+  const handleAddUsage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected || quantity <= 0) return;
+    try {
+      const created = await ehsFetch<UsageLogItem>(
+        `/api/v1/ehs/chemicals/${selected.id}/usage`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            txType,
+            quantity,
+            unit,
+            workNote: workNote.trim() || null,
+          }),
+        }
+      );
+      setUsageLogs((prev) => [created, ...prev]);
+    } catch {
+      setUsageLogs((prev) => [
+        {
+          id: `u-${Date.now()}`,
+          chemicalId: selected.id,
+          txType,
+          quantity,
+          unit,
+          handlerEmpNo: window.AX_USER?.empNo ?? "EHS-001",
+          workNote: workNote.trim() || null,
+          loggedAt: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
+    setWorkNote("");
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold">화학물질·SDS 및 규제 관리</h1>
+          <h1 className="text-xl font-bold">화학물질·SDS 및 취급 대장</h1>
           <p className="text-xs opacity-70 mt-1">
-            MDM 품목 마스터 기반 CAS No · SDS · RoHS/REACH SVHC 관리 (규제 판정 시 PLM/WMS/QMS Outbox 발행)
+            MDM 품목 기반 CAS No · SDS · RoHS/REACH SVHC 및 유해화학물질 입출고·취급 대장
           </p>
         </div>
         <button
@@ -132,14 +200,20 @@ export default function ChemicalsPage() {
               <tr>
                 <th className="p-2.5">사업장</th>
                 <th className="p-2.5">품목코드</th>
-                <th className="p-2.5">화학물질명 / CAS</th>
+                <th className="p-2.5">화학물질명 / CAS (행 클릭 시 취급대장)</th>
                 <th className="p-2.5">SDS</th>
                 <th className="p-2.5">RoHS / REACH</th>
               </tr>
             </thead>
             <tbody>
               {items.map((c) => (
-                <tr key={c.id} className="border-t border-[var(--ax-border)]">
+                <tr
+                  key={c.id}
+                  onClick={() => setSelected(c)}
+                  className={`border-t border-[var(--ax-border)] cursor-pointer ${
+                    selected?.id === c.id ? "bg-[var(--ax-surface-alt)]" : ""
+                  }`}
+                >
                   <td className="p-2.5 font-semibold">{c.plantCode}</td>
                   <td className="p-2.5 font-mono">{c.itemCode}</td>
                   <td className="p-2.5">
@@ -202,6 +276,96 @@ export default function ChemicalsPage() {
           </button>
         </form>
       </div>
+
+      {selected ? (
+        <section className="rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold">
+                유해화학물질 입출고·취급 대장 — {selected.chemicalName} ({selected.itemCode})
+              </h2>
+              <p className="text-xs opacity-70">
+                CAS {selected.casNo} · 사업장 {selected.plantCode}
+              </p>
+            </div>
+            <span className="text-xs font-semibold">기록 {usageLogs.length}건</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              {usageLogs.length === 0 ? (
+                <div className="text-xs opacity-65 p-3 rounded bg-[var(--ax-surface-alt)]">
+                  입출고·취급 이력이 없습니다. 우측 폼에서 입고(IN)·사용(USE)·폐기(DISPOSE)를 기록하세요.
+                </div>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="bg-[var(--ax-surface-alt)] text-left">
+                    <tr>
+                      <th className="p-2">구분</th>
+                      <th className="p-2">수량</th>
+                      <th className="p-2">취급자</th>
+                      <th className="p-2">비고</th>
+                      <th className="p-2">시각</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {usageLogs.map((u) => (
+                      <tr key={u.id} className="border-t border-[var(--ax-border)]">
+                        <td className="p-2 font-mono font-bold">{u.txType}</td>
+                        <td className="p-2">
+                          {u.quantity} {u.unit}
+                        </td>
+                        <td className="p-2">{u.handlerEmpNo}</td>
+                        <td className="p-2">{u.workNote ?? "-"}</td>
+                        <td className="p-2">{u.loggedAt.slice(0, 16).replace("T", " ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <form onSubmit={handleAddUsage} className="space-y-2.5 text-xs">
+              <div className="grid grid-cols-3 gap-2">
+                <select
+                  value={txType}
+                  onChange={(e) => setTxType(e.target.value as "IN" | "USE" | "DISPOSE")}
+                  className="p-2 rounded border border-[var(--ax-border)] bg-transparent"
+                >
+                  <option value="IN">입고(IN)</option>
+                  <option value="USE">사용(USE)</option>
+                  <option value="DISPOSE">폐기(DISPOSE)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0.1}
+                  step="0.1"
+                  value={quantity}
+                  onChange={(e) => setQuantity(Number(e.target.value))}
+                  className="p-2 rounded border border-[var(--ax-border)] bg-transparent"
+                />
+                <input
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  className="p-2 rounded border border-[var(--ax-border)] bg-transparent"
+                />
+              </div>
+              <input
+                value={workNote}
+                onChange={(e) => setWorkNote(e.target.value)}
+                placeholder="공정·비고 (예 FPCB 에칭라인 보충)"
+                className="w-full p-2 rounded border border-[var(--ax-border)] bg-transparent"
+              />
+              <button
+                type="submit"
+                className="w-full py-2 rounded bg-emerald-600 text-white font-bold"
+              >
+                취급 대장 기록
+              </button>
+            </form>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

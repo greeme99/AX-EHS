@@ -92,6 +92,12 @@ pub struct CreateRiskAssessmentReq {
     pub mitigation_plan: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewRiskReq {
+    pub next_status: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TbmRow {
@@ -345,6 +351,49 @@ pub async fn create_risk_assessment(
     }
 
     Ok((StatusCode::CREATED, Json(resp_body)))
+}
+
+pub async fn review_risk_assessment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(risk_id): Path<Uuid>,
+    Json(req): Json<ReviewRiskReq>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ProblemDetail> {
+    let user = state
+        .jwt
+        .verify_headers(&headers, WRITE_SAFETY_ROLES)
+        .await?;
+    if req.next_status != "APPROVED" && req.next_status != "CLOSED" {
+        return Err(ProblemDetail::bad_request(
+            "nextStatus must be APPROVED or CLOSED.",
+        ));
+    }
+    let company = user.company_code_or_default();
+
+    let affected = sqlx::query(
+        "UPDATE ehs.risk_assessments
+         SET status = $1, updated_at = NOW()
+         WHERE id = $2 AND company_code = $3",
+    )
+    .bind(&req.next_status)
+    .bind(risk_id)
+    .bind(company)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to review risk_assessment");
+        ProblemDetail::internal()
+    })?
+    .rows_affected();
+
+    if affected == 0 {
+        return Err(ProblemDetail::bad_request("Risk assessment not found."));
+    }
+
+    Ok(Json(ApiResponse::ok(json!({
+        "riskId": risk_id,
+        "status": req.next_status
+    }))))
 }
 
 pub async fn list_tbm(

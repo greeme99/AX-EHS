@@ -104,6 +104,10 @@ pub fn build_router(state: AppState) -> Router {
             get(safety::list_risk_assessments).post(safety::create_risk_assessment),
         )
         .route(
+            "/api/v1/ehs/risk-assessments/:id/review",
+            post(safety::review_risk_assessment),
+        )
+        .route(
             "/api/v1/ehs/tbm",
             get(safety::list_tbm).post(safety::create_tbm),
         )
@@ -136,6 +140,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/ehs/chemicals",
             get(p2::list_chemicals).post(p2::create_chemical),
+        )
+        .route(
+            "/api/v1/ehs/chemicals/:id/usage",
+            get(p2::list_chemical_usage).post(p2::create_chemical_usage),
         )
         .route(
             "/api/v1/ehs/waste-manifests",
@@ -225,6 +233,7 @@ mod tests {
             "/api/v1/health/ready:",
             "/api/v1/ehs/sites:",
             "/api/v1/ehs/risk-assessments:",
+            "/api/v1/ehs/risk-assessments/{id}/review:",
             "/api/v1/ehs/tbm:",
             "/api/v1/ehs/incidents:",
             "/api/v1/ehs/incidents/{id}/capas:",
@@ -235,6 +244,7 @@ mod tests {
             "/api/v1/ehs/work-permits:",
             "/api/v1/ehs/work-permits/{id}/transition:",
             "/api/v1/ehs/chemicals:",
+            "/api/v1/ehs/chemicals/{id}/usage:",
             "/api/v1/ehs/waste-manifests:",
             "/api/v1/ehs/alerts:",
             "/api/v1/ehs/alerts/{id}/ack:",

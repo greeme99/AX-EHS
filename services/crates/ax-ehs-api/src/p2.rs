@@ -151,6 +151,30 @@ pub struct CreateChemicalReq {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ChemicalUsageRow {
+    pub id: Uuid,
+    pub chemical_id: Uuid,
+    pub company_code: String,
+    pub plant_code: String,
+    pub tx_type: String,
+    pub quantity: f64,
+    pub unit: String,
+    pub handler_emp_no: String,
+    pub work_note: Option<String>,
+    pub logged_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateChemicalUsageReq {
+    pub tx_type: String,
+    pub quantity: f64,
+    pub unit: String,
+    pub work_note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WasteManifestRow {
     pub id: Uuid,
     pub company_code: String,
@@ -756,6 +780,119 @@ pub async fn create_chemical(
             rohs_compliant: req.rohs_compliant,
             reach_svhc: req.reach_svhc,
             storage_location: req.storage_location,
+        })),
+    ))
+}
+
+pub async fn list_chemical_usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(chemical_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<Vec<ChemicalUsageRow>>>, ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, READ_ROLES).await?;
+    let company = user.company_code_or_default();
+
+    let rows = sqlx::query(
+        "SELECT id, chemical_id, company_code, plant_code, tx_type, quantity, unit,
+                handler_emp_no, work_note, logged_at
+         FROM ehs.chemical_usage_logs
+         WHERE company_code = $1 AND chemical_id = $2
+         ORDER BY logged_at DESC LIMIT 100",
+    )
+    .bind(company)
+    .bind(chemical_id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to list chemical_usage_logs");
+        ProblemDetail::internal()
+    })?;
+
+    let items = rows
+        .into_iter()
+        .map(|r| ChemicalUsageRow {
+            id: r.get("id"),
+            chemical_id: r.get("chemical_id"),
+            company_code: r.get("company_code"),
+            plant_code: r.get("plant_code"),
+            tx_type: r.get("tx_type"),
+            quantity: r.get("quantity"),
+            unit: r.get("unit"),
+            handler_emp_no: r.get("handler_emp_no"),
+            work_note: r.get("work_note"),
+            logged_at: r.get("logged_at"),
+        })
+        .collect();
+
+    Ok(Json(ApiResponse::ok(items)))
+}
+
+pub async fn create_chemical_usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(chemical_id): Path<Uuid>,
+    Json(req): Json<CreateChemicalUsageReq>,
+) -> Result<(StatusCode, Json<ApiResponse<ChemicalUsageRow>>), ProblemDetail> {
+    let user = state.jwt.verify_headers(&headers, FIELD_ROLES).await?;
+    if !matches!(req.tx_type.as_str(), "IN" | "USE" | "DISPOSE") || req.quantity <= 0.0 {
+        return Err(ProblemDetail::bad_request(
+            "txType must be IN, USE, or DISPOSE and quantity must be positive.",
+        ));
+    }
+
+    let company = user.company_code_or_default().to_string();
+    let plant_code: Option<String> = sqlx::query_scalar(
+        "SELECT plant_code FROM ehs.chemical_profiles WHERE id = $1 AND company_code = $2",
+    )
+    .bind(chemical_id)
+    .bind(&company)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to find chemical for usage log");
+        ProblemDetail::internal()
+    })?;
+
+    let Some(plant_code) = plant_code else {
+        return Err(ProblemDetail::bad_request("Referenced chemical not found."));
+    };
+
+    let id = Uuid::new_v4();
+    let logged_at: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO ehs.chemical_usage_logs
+            (id, chemical_id, company_code, plant_code, tx_type, quantity, unit, handler_emp_no, work_note)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING logged_at",
+    )
+    .bind(id)
+    .bind(chemical_id)
+    .bind(&company)
+    .bind(&plant_code)
+    .bind(&req.tx_type)
+    .bind(req.quantity)
+    .bind(req.unit.trim())
+    .bind(&user.sub)
+    .bind(&req.work_note)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to insert chemical_usage_log");
+        ProblemDetail::internal()
+    })?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::ok(ChemicalUsageRow {
+            id,
+            chemical_id,
+            company_code: company,
+            plant_code,
+            tx_type: req.tx_type,
+            quantity: req.quantity,
+            unit: req.unit,
+            handler_emp_no: user.sub,
+            work_note: req.work_note,
+            logged_at,
         })),
     ))
 }
