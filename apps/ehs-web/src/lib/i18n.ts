@@ -1,6 +1,14 @@
-// 해외 4개 제조사업장(CN·VN·US·MX) 지원을 위한 경량 KO/EN 다국어 사전 및 언어 상태 훅이다.
+// 국내 3공장 및 해외 4개 제조사업장(중국·베트남·미국·멕시코) 5개국어 경량 다국어 사전이다.
 
-export type EhsLang = "ko" | "en";
+export type EhsLang = "ko" | "en" | "zh" | "vi" | "es";
+
+export const LANG_OPTIONS: Array<{ code: EhsLang; label: string }> = [
+  { code: "ko", label: "KO" },
+  { code: "en", label: "EN" },
+  { code: "zh", label: "ZH" },
+  { code: "vi", label: "VI" },
+  { code: "es", label: "ES" },
+];
 
 export const DICT = {
   ko: {
@@ -41,12 +49,71 @@ export const DICT = {
     viewAllSites: "View All Sites",
     switchContext: "Switch Site",
   },
+  zh: {
+    tabHome: "EHS 首页",
+    tabSafety: "安全与健康",
+    tabIncidents: "事故与CAPA",
+    tabChemicals: "化学品与SDS",
+    tabEnvironment: "环境与ESG",
+    tabMonitoring: "现场监控与点检",
+    siteAll: "全部工厂 (7)",
+    contextTitle: "当前上下文",
+    ssoLogin: "SSO 登录",
+    homeTitle: "AX-EHS 全球综合看板",
+    homeSub: "覆盖7座制造工厂（电池/ESS · 医疗/FPCB · 环保滤芯）的一体化EHS管控",
+    liveBadge: "已连接实时数据库 (:4150)",
+    previewBadge: "预览模式（需SSO登录）",
+    matrixTitle: "全球7座工厂 EHS 法规与事业部矩阵",
+    viewAllSites: "查看全部工厂",
+    switchContext: "切换工厂",
+  },
+  vi: {
+    tabHome: "Trang chủ EHS",
+    tabSafety: "An toàn & Sức khỏe",
+    tabIncidents: "Sự cố & CAPA",
+    tabChemicals: "Hóa chất & SDS",
+    tabEnvironment: "Môi trường & ESG",
+    tabMonitoring: "Giám sát & Kiểm tra",
+    siteAll: "Tất cả nhà máy (7)",
+    contextTitle: "Ngữ cảnh hiện tại",
+    ssoLogin: "Đăng nhập SSO",
+    homeTitle: "Bảng điều khiển AX-EHS",
+    homeSub: "Quản lý EHS hợp nhất cho 7 nhà máy (Pin/ESS · Y tế/FPCB · Lọc nước)",
+    liveBadge: "API DB trực tiếp (:4150)",
+    previewBadge: "Chế độ xem trước (Cần SSO)",
+    matrixTitle: "Ma trận pháp lý EHS 7 nhà máy toàn cầu",
+    viewAllSites: "Xem tất cả",
+    switchContext: "Chuyển nhà máy",
+  },
+  es: {
+    tabHome: "Inicio EHS",
+    tabSafety: "Seguridad y Salud",
+    tabIncidents: "Incidentes y CAPA",
+    tabChemicals: "Químicos y SDS",
+    tabEnvironment: "Ambiente y ESG",
+    tabMonitoring: "Monitoreo e Inspección",
+    siteAll: "Todas las plantas (7)",
+    contextTitle: "Contexto Activo",
+    ssoLogin: "Acceso SSO",
+    homeTitle: "Panel Global AX-EHS",
+    homeSub: "Control EHS unificado en 7 plantas (Batería/ESS · Médico/FPCB · Filtros)",
+    liveBadge: "API BD Activa (:4150)",
+    previewBadge: "Modo Vista Previa (Requiere SSO)",
+    matrixTitle: "Matriz Regulatoria EHS de 7 Plantas",
+    viewAllSites: "Ver Todas",
+    switchContext: "Cambiar Planta",
+  },
 } as const;
 
 export type DictKey = keyof (typeof DICT)["ko"];
 
 export function resolveLang(raw?: string | null): EhsLang {
-  return raw?.toLowerCase().startsWith("en") ? "en" : "ko";
+  const s = raw?.toLowerCase() ?? "";
+  if (s.startsWith("en")) return "en";
+  if (s.startsWith("zh")) return "zh";
+  if (s.startsWith("vi")) return "vi";
+  if (s.startsWith("es")) return "es";
+  return "ko";
 }
 
 export function getStoredLang(): EhsLang {

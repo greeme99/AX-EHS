@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getAuthUser, logoutKeycloak } from "@/lib/auth";
 import { ehsFetch } from "@/lib/api";
-import { DICT, EhsLang, getStoredLang, resolveLang } from "@/lib/i18n";
+import { DICT, EhsLang, getStoredLang, LANG_OPTIONS, resolveLang } from "@/lib/i18n";
 
 declare global {
   interface Window {
@@ -85,8 +85,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("ax-prefs-change", onPrefs);
   }, []);
 
-  const toggleLang = () => {
-    const next: EhsLang = lang === "ko" ? "en" : "ko";
+  const handleLangChange = (next: EhsLang) => {
     setLang(next);
     sessionStorage.setItem("ehs_lang", next);
     window.dispatchEvent(new CustomEvent("ehs-lang-change", { detail: next }));
@@ -187,14 +186,18 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={toggleLang}
-            className="text-xs px-2 py-1 rounded bg-[#1b2a57] hover:bg-[#233770] border border-[#2e437d] font-bold"
-            title="Switch Language (KO / EN)"
+          <select
+            aria-label="언어 선택"
+            value={lang}
+            onChange={(e) => handleLangChange(resolveLang(e.target.value))}
+            className="text-xs px-2 py-1 rounded bg-[#1b2a57] hover:bg-[#233770] border border-[#2e437d] font-bold text-white"
           >
-            {lang.toUpperCase()}
-          </button>
+            {LANG_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
         {/* STD-UI-07: ax-common.js 공통 도구(EP 가기, 종 알림, 4대 사용자 메뉴) 삽입 영역 */}
         <div data-ax-tools className="flex items-center gap-2" />

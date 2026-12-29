@@ -120,6 +120,7 @@ async fn main() {
     let app = Router::new()
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/ingest/readings", post(ingest_reading))
+        .route("/api/v1/ingest/readings/batch", post(ingest_batch))
         .with_state(IngestState { db });
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -240,6 +241,90 @@ async fn ingest_reading(
             "alertTriggered": true,
             "alertId": alert_id,
             "severity": evt.data.severity
+        }))),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BatchReadingsReq {
+    readings: Vec<SensorReading>,
+}
+
+/// MQTT 브리지·현장 게이트웨이용 고처리량 배치 수집 엔드포인트 (최대 500건/요청).
+async fn ingest_batch(
+    State(state): State<IngestState>,
+    Json(req): Json<BatchReadingsReq>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    if req.readings.is_empty() || req.readings.len() > 500 {
+        return Err(ProblemDetail::bad_request(
+            "Batch readings count must be between 1 and 500.",
+        ));
+    }
+
+    let mut alerts_triggered = 0usize;
+    for reading in &req.readings {
+        let row = sqlx::query(
+            "SELECT warn_max, critical_max FROM ehs.sensor_thresholds
+             WHERE company_code = $1 AND plant_code = $2 AND machine_code = $3 AND metric = $4 AND is_active = TRUE",
+        )
+        .bind(&reading.company_code)
+        .bind(&reading.plant_code)
+        .bind(&reading.machine_code)
+        .bind(&reading.metric)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+
+        let Some(row) = row else { continue };
+        let threshold = SensorThreshold {
+            warn_max: row.get("warn_max"),
+            critical_max: row.get("critical_max"),
+        };
+        let Some(evt) = evaluate_reading(reading, threshold) else {
+            continue;
+        };
+
+        let alert_id = Uuid::new_v4();
+        let mut tx = state.db.begin().await.map_err(|_| ProblemDetail::internal())?;
+        sqlx::query(
+            "INSERT INTO ehs.safety_alerts
+                (id, company_code, plant_code, machine_code, source_type, metric, measured_value, severity, status)
+             VALUES ($1, $2, $3, $4, 'IOT_BATCH', $5, $6, $7, 'OPEN')",
+        )
+        .bind(alert_id)
+        .bind(&reading.company_code)
+        .bind(&reading.plant_code)
+        .bind(&reading.machine_code)
+        .bind(&reading.metric)
+        .bind(reading.value)
+        .bind(evt.data.severity.as_str())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+
+        let evt_json = serde_json::to_value(&evt).map_err(|_| ProblemDetail::internal())?;
+        sqlx::query(
+            "INSERT INTO ehs.outbox_events (id, event_type, aggregate_type, aggregate_id, payload, status)
+             VALUES ($1, $2, 'SAFETY_ALERT', $3, $4, 'PENDING')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(EVT_SAFETY_ALERT_TRIGGERED)
+        .bind(alert_id.to_string())
+        .bind(evt_json)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ProblemDetail::internal())?;
+
+        tx.commit().await.map_err(|_| ProblemDetail::internal())?;
+        alerts_triggered += 1;
+    }
+
+    Ok((
+        StatusCode::OK,
+        Json(ApiResponse::ok(json!({
+            "processed": req.readings.len(),
+            "alertsTriggered": alerts_triggered
         }))),
     ))
 }

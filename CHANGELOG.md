@@ -1,5 +1,13 @@
 # Changelog — AX-EHS
 
+## [v1.1.0] - 2026-12-30
+
+### 주요 구현
+- **Keycloak 실토큰 E2E 관통 스위트 (`scripts/e2e-keycloak-flow.sh`)** — `ax-ehs-web` PKCE `S256` 실토큰 기반 전 도메인 15개 시나리오 자동 검증 및 `ehs-core` `JwtVerifier` `RwLock` 데드락 버그 수정.
+- **법정 증적 첨부파일 모듈 (`ehs.attachments`)** — SDS PDF·사고 현장 사진·도급 서류 멀티파트 업로드·다운로드 API(MIME 화이트리스트·10MiB 제한·SHA-256 해시·경로 탐색 차단) 및 공통 `AttachmentPanel` UI.
+- **실시간 경보 알림 피드 & `AX-AMP` 위임 어댑터** — `GET /api/v1/ehs/alerts/feed`(15초 주기 `window.AX_NOTIFICATIONS` 동기화) 및 `GET /api/v1/ehs/approvals/delegate`(AMP 미기동 시 안전 폴백).
+- **글로벌 5개국어 다국어(`ko`/`en`/`zh`/`vi`/`es`) & IoT 배치 수집** — 국내 3·해외 4(중국·베트남·미국·멕시코) 사업장 5개 언어 전환·`ax-prefs-change` 연동·키 정합성 테스트, `ax-ehs-ingest` `POST /api/v1/ingest/readings/batch`(최대 500건/요청).
+
 ## [v1.0.0] - 2026-12-30
 
 ### 주요 구현
