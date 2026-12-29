@@ -95,7 +95,9 @@ impl JwtVerifier {
             .kid
             .ok_or_else(|| ProblemDetail::unauthorized("JWT missing kid."))?;
 
-        let jwks = match self.cache.read().await.clone() {
+        // RwLockReadGuard를 match 전에 즉시 drop해 fetch_jwks() 내부 write()와의 데드락을 방지한다.
+        let cached = self.cache.read().await.clone();
+        let jwks = match cached {
             Some(set) if set.find(&kid).is_some() => set,
             _ => self.fetch_jwks().await?,
         };
