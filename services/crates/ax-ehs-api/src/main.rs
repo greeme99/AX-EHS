@@ -201,25 +201,36 @@ pub fn build_router(state: AppState) -> Router {
 async fn health_ready(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
-    sqlx::query_scalar::<_, i32>("SELECT 1")
-        .fetch_one(&state.db)
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "database health check failed");
-            ProblemDetail::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "db-unavailable",
-                "Service Unavailable",
-                "Database connection check failed.",
-            )
-        })?;
+    let row = sqlx::query(
+        "SELECT
+            (SELECT COUNT(*) FROM ehs.outbox_events WHERE status = 'PENDING') AS pending_outbox,
+            (SELECT COUNT(*) FROM ehs.safety_alerts WHERE status IN ('OPEN','ACK')) AS open_alerts",
+    )
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "database health check failed");
+        ProblemDetail::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "db-unavailable",
+            "Service Unavailable",
+            "Database connection check failed.",
+        )
+    })?;
+
+    use sqlx::Row;
+    let pending_outbox: i64 = row.get("pending_outbox");
+    let open_alerts: i64 = row.get("open_alerts");
 
     Ok((
         StatusCode::OK,
         Json(ApiResponse::ok(json!({
             "service": "ax-ehs-api",
+            "version": env!("CARGO_PKG_VERSION"),
             "status": "READY",
-            "schema": "axedp.ehs"
+            "schema": "axedp.ehs",
+            "pendingOutbox": pending_outbox,
+            "openAlerts": open_alerts
         }))),
     ))
 }

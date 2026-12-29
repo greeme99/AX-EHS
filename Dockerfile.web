@@ -1,0 +1,15 @@
+# AX-EHS Next.js 16 standalone 운영 이미지 (:3014)
+FROM node:22-slim AS builder
+WORKDIR /app
+COPY apps/ehs-web/package*.json ./
+RUN npm ci
+COPY apps/ehs-web/ ./
+RUN npm run build
+
+FROM node:22-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production PORT=3014 HOSTNAME=0.0.0.0
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+EXPOSE 3014
+CMD ["node", "server.js"]

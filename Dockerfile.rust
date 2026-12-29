@@ -1,0 +1,14 @@
+# AX-EHS Rust 멀티스테이지 운영 이미지 (ax-ehs-api :4150 / ax-ehs-ingest :4151)
+FROM rust:1.85-slim AS builder
+WORKDIR /app/services
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+COPY services/ ./
+RUN cargo build --release --bins
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=builder /app/services/target/release/ax-ehs-api /usr/local/bin/ax-ehs-api
+COPY --from=builder /app/services/target/release/ax-ehs-ingest /usr/local/bin/ax-ehs-ingest
+EXPOSE 4150 4151
+CMD ["ax-ehs-api"]

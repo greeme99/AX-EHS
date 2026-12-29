@@ -1,0 +1,15 @@
+# Changelog — AX-EHS
+
+## [v1.0.0] - 2026-12-30
+
+### 주요 구현
+- **P0 기반 구축** — Rust 2021 6-Crate Cargo Workspace(`ehs-core`, `ehs-master-sync`, `ehs-forms`, `ehs-domain`, `ax-ehs-api`, `ax-ehs-ingest`), Next.js 16 standalone 웹 셸(`STD-UI-00~09`, `ax-common.js`), 중앙 PostgreSQL(`axedp.ehs`, `STD-ARC-12`).
+- **P1 멀티사이트 코어·안전** — 국내 3·해외 4 총 7개 제조사업장 프로파일 시드, MDM·HRP 마스터 Projection 동기화(소비자 4대 불변식 + Snapshot Pull), 위험성 평가(승인·마감 포함), 일일 TBM, 사고·아차사고(Outbox 발행)·CAPA 할당·완료.
+- **P2 화학물질·PTW·환경·동적 서식** — JSON Schema 동적 서식 엔진(국내 3종·해외 2종 템플릿 + 제출 이력/검토), 고위험 작업허가(PTW) 상태 머신 및 Outbox 발행, 화학물질·SDS·RoHS/REACH 규제 및 유해화학물질 입출고·취급 대장, 폐기물 인계서(올바로 연계 대비).
+- **P3 IoT 관제·AI CCTV** — `ax-ehs-ingest`(:4151) 배터리·클린룸 비동기 임계치 경보 및 Outbox 적재, 경보 Ack/Resolve, 특수 소화설비 점검(부적합 시 자동 경보 폐루프), AI Platform CCTV 이벤트 멱등 수신(`ADR-008`).
+- **P4 ESG·EIS·표준 온보딩·운영** — Scope 1·2 배출·EHS/ESG 통합 KPI 집계 및 Outbox HTTP 릴레이 워커, Keycloak PKCE `S256` `/auth/callback`, 전 탭 UTF-8 BOM CSV 내보내기, `STD-ARC-04` `Idempotency-Key` 멱등 캐시, OpenAPI `v1.0.0` (30개 라우트 계약 테스트), 운영 Dockerfile 2종 및 GitHub Actions CI.
+
+### 검증 요약
+- Rust `cargo clippy --workspace --all-targets -- -D warnings` (Zero Warnings) 및 `cargo test --workspace` (12 passed / 0 failed).
+- Next.js `npm test` (1/1 PASS), `tsc --noEmit` (0 errors), `next build` (10/10 페이지 PASS).
+- 전사 마스터 동기화 대사 `scripts/verify-master-sync.sh` (`PASS=63 FAIL=0`) 및 `scripts/smoke-ehs.sh` (`PASS=12 FAIL=0`).
