@@ -1,5 +1,6 @@
 // AX-EHS 웹 CRUD·결재·마스터 이벤트 수신 REST API 서버(:4150)를 구동한다.
 
+mod attachments;
 mod idempotency;
 mod outbox;
 mod p2;
@@ -28,6 +29,7 @@ pub struct AppState {
     pub jwt: JwtVerifier,
     pub internal_event_secret: String,
     pub mdm_base_url: String,
+    pub attachments_dir: String,
     pub http: reqwest::Client,
     pub outbox: outbox::OutboxRelayConfig,
 }
@@ -54,6 +56,8 @@ async fn main() {
         .unwrap_or_else(|_| "ax-internal-dev-secret".to_string());
     let mdm_base_url =
         std::env::var("MDM_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:4010".to_string());
+    let attachments_dir = std::env::var("ATTACHMENTS_DIR")
+        .unwrap_or_else(|_| "/tmp/ax-ehs-attachments".to_string());
     let archive_url = std::env::var("ARCHIVE_URL").ok().filter(|s| !s.is_empty());
     let relay_map = outbox::parse_relay_map(std::env::var("EHS_RELAY_MAP").ok().as_deref());
     let poll_secs: u64 = std::env::var("OUTBOX_POLL_SECS")
@@ -79,6 +83,7 @@ async fn main() {
         jwt: JwtVerifier::new(issuer, audience),
         internal_event_secret,
         mdm_base_url,
+        attachments_dir,
         http: reqwest::Client::new(),
         outbox: outbox_cfg,
     };
@@ -168,6 +173,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/ehs/analytics/kpi/publish",
             post(p4::publish_kpi_event),
+        )
+        .route(
+            "/api/v1/ehs/attachments",
+            get(attachments::list_attachments).post(attachments::upload_attachment),
+        )
+        .route(
+            "/api/v1/ehs/attachments/:id/download",
+            get(attachments::download_attachment),
         )
         .route(
             "/api/v1/internal/outbox/dispatch",
@@ -264,6 +277,8 @@ mod tests {
             "/api/v1/ehs/emissions:",
             "/api/v1/ehs/analytics/kpi:",
             "/api/v1/ehs/analytics/kpi/publish:",
+            "/api/v1/ehs/attachments:",
+            "/api/v1/ehs/attachments/{id}/download:",
             "/api/v1/internal/events/mdm-org-updated:",
             "/api/v1/internal/events/mdm-item-upserted:",
             "/api/v1/internal/events/mdm-partner-upserted:",

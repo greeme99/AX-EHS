@@ -13,6 +13,7 @@ ehs-master-sync = { path = "../ehs-master-sync" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 tokio.workspace = true
 tower-http.workspace = true

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 1.0.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.0 정식 계약 (전 도메인 30개 라우트 완결)
+  version: 1.1.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.1 (법정 증적 첨부파일 포함, 32개 라우트)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -306,6 +306,23 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "201": { description: Outbox 발행 완료 }
+  /api/v1/ehs/attachments:
+    get:
+      summary: 법정 증적 첨부파일(SDS PDF·현장 사진·도급 서류) 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 첨부파일 목록 }
+    post:
+      summary: 법정 증적 첨부파일 업로드 (MIME 화이트리스트·10MiB 제한·SHA-256 해시)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 업로드 완료 }
+  /api/v1/ehs/attachments/{id}/download:
+    get:
+      summary: 법정 증적 첨부파일 다운로드
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 파일 바이너리 스트림 }
   /api/v1/internal/outbox/dispatch:
     post:
       summary: PENDING 상태의 ehs.outbox_events를 Archive 및 EIS/구독자로 즉시 릴레이

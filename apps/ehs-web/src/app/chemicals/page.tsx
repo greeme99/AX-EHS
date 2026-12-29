@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { AttachmentPanel } from "@/components/AttachmentPanel";
 
 interface ChemicalItem {
   id: string;
@@ -364,6 +365,12 @@ export default function ChemicalsPage() {
               </button>
             </form>
           </div>
+          <AttachmentPanel
+            entityType="CHEMICAL_SDS"
+            entityId={selected.id}
+            plantCode={selected.plantCode}
+            title="SDS 법정 문서 첨부"
+          />
         </section>
       ) : null}
     </div>

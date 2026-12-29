@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { AttachmentPanel } from "@/components/AttachmentPanel";
 
 interface IncidentItem {
   id: string;
@@ -365,6 +366,12 @@ export default function IncidentsPage() {
               </button>
             </form>
           </div>
+          <AttachmentPanel
+            entityType="INCIDENT"
+            entityId={selectedIncident.id}
+            plantCode={selectedIncident.plantCode}
+            title="사고 현장 사진·증적 첨부"
+          />
         </section>
       ) : null}
     </div>

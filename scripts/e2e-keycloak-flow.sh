@@ -267,6 +267,32 @@ try:
     st, kpi = http_json(f"{API}/api/v1/ehs/analytics/kpi", headers=auth_hdr)
     check("11. GET /analytics/kpi 전사 집계", st == 200 and kpi["data"]["totalSites"] == 7, str(kpi))
 
+    # 12. 법정 증적 첨부파일(SDS PDF) multipart 업로드 → 다운로드 바이트 일치 검증
+    boundary = "----AxEhsE2eBoundary"
+    pdf_bytes = b"%PDF-1.4 AX-EHS E2E SDS SAMPLE\n%%EOF"
+    mp_parts = [
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"plantCode\"\r\n\r\nP02\r\n".encode(),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"entityType\"\r\n\r\nCHEMICAL_SDS\r\n".encode(),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"entityId\"\r\n\r\n{created['chem_id']}\r\n".encode(),
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sds-{E2E_TAG}.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".encode() + pdf_bytes + b"\r\n",
+        f"--{boundary}--\r\n".encode(),
+    ]
+    up_req = urllib.request.Request(
+        f"{API}/api/v1/ehs/attachments",
+        data=b"".join(mp_parts),
+        headers={**auth_hdr, "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(up_req, timeout=15) as r:
+        up_res = json.loads(r.read().decode())
+        up_st = r.status
+    att_id = up_res["data"]["id"]
+    created["att_id"] = att_id
+    dl_req = urllib.request.Request(f"{API}/api/v1/ehs/attachments/{att_id}/download", headers=auth_hdr)
+    with urllib.request.urlopen(dl_req, timeout=15) as r:
+        dl_bytes = r.read()
+    check("12. 법정 증적 SDS PDF 업로드 → SHA256·다운로드 바이트 일치", up_st == 201 and dl_bytes == pdf_bytes, f"st={up_st}")
+
 finally:
     if user_id:
         http_json(f"{KC}/admin/realms/{REALM}/users/{user_id}", method="DELETE", headers=admin_hdr)
@@ -304,6 +330,8 @@ if c.get("insp_id"): stmts.append(f"DELETE FROM ehs.facility_inspections WHERE i
 if c.get("alert_id"):
     stmts.append(f"DELETE FROM ehs.safety_alerts WHERE id = '{c['alert_id']}';")
     stmts.append(f"DELETE FROM ehs.outbox_events WHERE aggregate_id = '{c['alert_id']}';")
+if c.get("att_id"):
+    stmts.append(f"DELETE FROM ehs.attachments WHERE id = '{c['att_id']}';")
 print("\n".join(stmts))
 PY
 rm -f /tmp/ehs-e2e-cleanup.json
