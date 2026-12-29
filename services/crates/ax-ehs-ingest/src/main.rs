@@ -144,6 +144,7 @@ async fn health_ready(
         StatusCode::OK,
         Json(ApiResponse::ok(json!({
             "service": "ax-ehs-ingest",
+            "version": env!("CARGO_PKG_VERSION"),
             "status": "READY"
         }))),
     ))

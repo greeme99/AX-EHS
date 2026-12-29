@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { DICT, EhsLang, getStoredLang, resolveLang } from "@/lib/i18n";
 
 interface EhsKpiSummary {
   companyCode: string;
@@ -57,6 +58,8 @@ export default function EhsHomePage() {
   const [kpi, setKpi] = useState<EhsKpiSummary>(FALLBACK_KPI);
   const [sites, setSites] = useState<SiteRow[]>(FALLBACK_SITES);
   const [live, setLive] = useState(false);
+  const [lang, setLang] = useState<EhsLang>("ko");
+  const t = DICT[lang];
 
   const loadDashboard = useCallback(async () => {
     const plant = getActivePlantParam();
@@ -75,10 +78,19 @@ export default function EhsHomePage() {
   }, []);
 
   useEffect(() => {
+    setLang(getStoredLang());
     void loadDashboard();
     const onSite = () => void loadDashboard();
+    const onLang = (ev: Event) => {
+      const next = (ev as CustomEvent<string>).detail;
+      if (next) setLang(resolveLang(next));
+    };
     window.addEventListener("ehs-site-change", onSite);
-    return () => window.removeEventListener("ehs-site-change", onSite);
+    window.addEventListener("ehs-lang-change", onLang);
+    return () => {
+      window.removeEventListener("ehs-site-change", onSite);
+      window.removeEventListener("ehs-lang-change", onLang);
+    };
   }, [loadDashboard]);
 
   const selectSite = (plantCode: string) => {
@@ -113,17 +125,15 @@ export default function EhsHomePage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-xl font-bold">AX-EHS 통합 현황판</h1>
-          <p className="text-sm opacity-75 mt-1">
-            국내외 7개 제조사업장(배터리/ESS · 의료기기/FPCB · 수처리 필터) 환경·보건·안전 통합 관제
-          </p>
+          <h1 className="text-xl font-bold">{t.homeTitle}</h1>
+          <p className="text-sm opacity-75 mt-1">{t.homeSub}</p>
         </div>
         <span
           className={`text-xs px-2.5 py-1 rounded font-semibold ${
             live ? "bg-emerald-600 text-white" : "bg-amber-600 text-white"
           }`}
         >
-          {live ? "실 DB API 연동됨 (:4150)" : "미리보기 모드 (SSO 로그인 필요)"}
+          {live ? t.liveBadge : t.previewBadge}
         </span>
       </div>
 
@@ -142,13 +152,13 @@ export default function EhsHomePage() {
 
       <section className="rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
         <div className="p-3 border-b border-[var(--ax-border)] flex items-center justify-between">
-          <span className="text-sm font-bold">글로벌 7개 제조사업장 EHS 법규·사업부 매트릭스</span>
+          <span className="text-sm font-bold">{t.matrixTitle}</span>
           <button
             type="button"
             onClick={() => selectSite("ALL")}
             className="text-xs px-2.5 py-1 rounded border border-[var(--ax-border)] font-semibold hover:bg-[var(--ax-surface-alt)]"
           >
-            전 사업장 보기
+            {t.viewAllSites}
           </button>
         </div>
         <table className="w-full text-xs">
@@ -176,7 +186,7 @@ export default function EhsHomePage() {
                     onClick={() => selectSite(s.plantCode)}
                     className="px-2 py-0.5 rounded bg-[#1976d2] text-white font-semibold"
                   >
-                    컨텍스트 전환
+                    {t.switchContext}
                   </button>
                 </td>
               </tr>

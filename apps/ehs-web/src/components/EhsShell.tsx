@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getAuthUser, logoutKeycloak } from "@/lib/auth";
+import { DICT, EhsLang, getStoredLang, resolveLang } from "@/lib/i18n";
 
 declare global {
   interface Window {
@@ -30,17 +31,18 @@ declare global {
     }>;
     AXCommon?: {
       refreshNotifications?: () => void;
+      getPreferences?: () => { lang?: string };
     };
   }
 }
 
 const TABS = [
-  { href: "/", label: "EHS 홈", isHome: true },
-  { href: "/safety", label: "안전·보건", isHome: false },
-  { href: "/incidents", label: "사고·CAPA", isHome: false },
-  { href: "/chemicals", label: "화학물질·SDS", isHome: false },
-  { href: "/environment", label: "환경·ESG", isHome: false },
-  { href: "/monitoring", label: "현장 관제·점검", isHome: false },
+  { href: "/", key: "tabHome" as const, isHome: true },
+  { href: "/safety", key: "tabSafety" as const, isHome: false },
+  { href: "/incidents", key: "tabIncidents" as const, isHome: false },
+  { href: "/chemicals", key: "tabChemicals" as const, isHome: false },
+  { href: "/environment", key: "tabEnvironment" as const, isHome: false },
+  { href: "/monitoring", key: "tabMonitoring" as const, isHome: false },
 ];
 
 const SITES = [
@@ -57,14 +59,37 @@ const SITES = [
 export function EhsShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [site, setSite] = useState("P01");
+  const [lang, setLang] = useState<EhsLang>("ko");
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
-  const activeTab = TABS.find((t) => t.href === pathname) ?? TABS[0];
+  const t = DICT[lang];
+  const activeTab = TABS.find((tab) => tab.href === pathname) ?? TABS[0];
+  const activeLabel = t[activeTab.key];
 
   useEffect(() => {
     const savedSite = sessionStorage.getItem("ehs_selected_site");
     if (savedSite) setSite(savedSite);
+    const commonLang = window.AXCommon?.getPreferences?.()?.lang;
+    setLang(commonLang ? resolveLang(commonLang) : getStoredLang());
+
+    const onPrefs = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ lang?: string }>).detail;
+      if (detail?.lang) {
+        const next = resolveLang(detail.lang);
+        setLang(next);
+        sessionStorage.setItem("ehs_lang", next);
+      }
+    };
+    window.addEventListener("ax-prefs-change", onPrefs);
+    return () => window.removeEventListener("ax-prefs-change", onPrefs);
   }, []);
+
+  const toggleLang = () => {
+    const next: EhsLang = lang === "ko" ? "en" : "ko";
+    setLang(next);
+    sessionStorage.setItem("ehs_lang", next);
+    window.dispatchEvent(new CustomEvent("ehs-lang-change", { detail: next }));
+  };
 
   const handleSiteChange = (nextSite: string) => {
     setSite(nextSite);
@@ -124,7 +149,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
       {/* STD-UI-00: GNB 헤더 60px, #111b3d */}
       <header
         className="h-[60px] bg-[#111b3d] text-white px-4 flex items-center justify-between"
-        data-ax-current-menu={activeTab.label}
+        data-ax-current-menu={activeLabel}
       >
         <div className="flex items-center gap-3">
           <span className="font-bold text-base tracking-tight">AX-EHS</span>
@@ -139,10 +164,18 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
           >
             {SITES.map((s) => (
               <option key={s.code} value={s.code}>
-                {s.label}
+                {s.code === "ALL" ? t.siteAll : s.label}
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={toggleLang}
+            className="text-xs px-2 py-1 rounded bg-[#1b2a57] hover:bg-[#233770] border border-[#2e437d] font-bold"
+            title="Switch Language (KO / EN)"
+          >
+            {lang.toUpperCase()}
+          </button>
         </div>
         {/* STD-UI-07: ax-common.js 공통 도구(EP 가기, 종 알림, 4대 사용자 메뉴) 삽입 영역 */}
         <div data-ax-tools className="flex items-center gap-2" />
@@ -175,7 +208,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
                   <path d="M5 9.5V21h14V9.5" />
                 </svg>
               ) : null}
-              <span>{tab.label}</span>
+              <span>{t[tab.key]}</span>
             </Link>
           );
         })}
@@ -185,19 +218,19 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
         {/* STD-UI-08: 좌측 사이드바(#1b2a57 머리글) */}
         <aside className="w-56 border-r border-[var(--ax-border)] bg-[var(--ax-surface)] flex flex-col">
           <div className="h-10 bg-[#1b2a57] text-white px-3 flex items-center justify-between text-xs font-bold">
-            <span>{activeTab.label}</span>
+            <span>{activeLabel}</span>
           </div>
           <div className="p-3 text-xs space-y-2">
-            <div className="font-semibold opacity-70">현재 컨텍스트</div>
+            <div className="font-semibold opacity-70">{t.contextTitle}</div>
             <div className="p-2 rounded bg-[var(--ax-surface-alt)]">
-              회사코드 AX · 사업장 {site}
+              AX · {site} ({lang.toUpperCase()})
             </div>
             {!isAuthenticated ? (
               <Link
                 href="/login"
                 className="block text-center py-1.5 px-2 rounded bg-[#1976d2] text-white font-semibold"
               >
-                SSO 로그인
+                {t.ssoLogin}
               </Link>
             ) : null}
           </div>
