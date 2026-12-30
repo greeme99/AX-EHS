@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AttachmentPanel } from "@/components/AttachmentPanel";
 import { ehsFetch } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { SapaChecksPanel } from "@/components/BenchmarkPanels";
 
 interface Dashboard {
   todayKst: string;
@@ -775,6 +776,7 @@ export default function CompliancePage() {
           </div>
         </div>
       )}
+      <SapaChecksPanel />
     </div>
   );
 }

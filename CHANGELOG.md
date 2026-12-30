@@ -1,5 +1,15 @@
 # Changelog — AX-EHS
 
+## [v1.3.0] - 2026-12-30
+
+### 주요 구현
+- **벤치마킹 Top 4 기능 보완 100% 달성 (`202612300005_benchmark_100_completion.sql`)**
+  - **이지스EHS 보완**: 중대재해처벌법(SAPA) 시행령 제4·5조 9대 의무이행 자가진단(`ehs.sapa_obligation_checks`, 증빙+점검일 기반 실시간 이행률 계산) 및 ISO 법정서류 `[검증]` 확정 해제(`POST /api/v1/ehs/compliance/iso-docs/:id/verify`), `/compliance` SAPA 패널 연동.
+  - **SK쉴더스 SUMiT 보완**: 비상 대응 체크리스트·모의훈련 이력(`ehs.emergency_drills`, `/monitoring` 패널), `ax-ehs-ingest` MQTT 토픽 브리지(`POST /api/v1/ingest/mqtt-bridge`, `ehs/{plant}/{machine}/{metric}`).
+  - **VelocityEHS 보완**: 사고 5-Why 원인조사·휴업일수(`root_cause_5why`, `lost_time_days`, `is_recordable`) 및 글로벌 표준 안전지표 **LTIR / TRIR** 산출 API(`GET /api/v1/ehs/analytics/safety-rates`) + `/incidents` KPI 바.
+  - **SpheraCloud EHS 보완**: 고위험 작업허가(PTW) 작업 전 안전 체크리스트·도급 검증 API(`POST /api/v1/ehs/work-permits/:id/checklist`) 및 글로벌 고객사 감사 대응 RoHS/REACH·ISO·폐기물·배출 통합 매트릭스(`GET /api/v1/ehs/analytics/esg-audit`) + `/environment` 요약 바.
+- **OpenAPI `v1.5.0`** (총 62개 라우트) 및 버전관리 진척 리포트 `v1.3.0` 스냅샷 추가.
+
 ## [v1.2.0] - 2026-12-30
 
 ### 주요 구현

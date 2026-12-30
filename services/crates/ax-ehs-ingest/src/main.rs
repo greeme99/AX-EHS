@@ -121,6 +121,7 @@ async fn main() {
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/ingest/readings", post(ingest_reading))
         .route("/api/v1/ingest/readings/batch", post(ingest_batch))
+        .route("/api/v1/ingest/mqtt-bridge", post(ingest_mqtt_bridge))
         .with_state(IngestState { db });
 
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
@@ -329,9 +330,58 @@ async fn ingest_batch(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MqttBridgeMsg {
+    pub topic: String,
+    pub value: f64,
+    pub company_code: Option<String>,
+    pub observed_at: Option<DateTime<Utc>>,
+}
+
+/// MQTT 토픽 `ehs/{plant_code}/{machine_code}/{metric}` 를 파싱한다.
+pub fn parse_mqtt_topic(topic: &str) -> Option<(String, String, String)> {
+    let parts: Vec<&str> = topic.trim().split('/').collect();
+    if parts.len() != 4 || parts[0] != "ehs" || parts.iter().any(|p| p.trim().is_empty()) {
+        return None;
+    }
+    Some((
+        parts[1].trim().to_string(),
+        parts[2].trim().to_string(),
+        parts[3].trim().to_string(),
+    ))
+}
+
+async fn ingest_mqtt_bridge(
+    State(state): State<IngestState>,
+    Json(msg): Json<MqttBridgeMsg>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>), ProblemDetail> {
+    let (plant_code, machine_code, metric) = parse_mqtt_topic(&msg.topic).ok_or_else(|| {
+        ProblemDetail::bad_request("topic must match ehs/{plant}/{machine}/{metric}.")
+    })?;
+    let reading = SensorReading {
+        company_code: msg.company_code.unwrap_or_else(|| "AX".to_string()),
+        plant_code,
+        machine_code,
+        metric,
+        value: msg.value,
+        observed_at: msg.observed_at.unwrap_or_else(Utc::now),
+    };
+    ingest_reading(State(state), Json(reading)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_valid_mqtt_topic_and_rejects_invalid() {
+        let parsed = parse_mqtt_topic("ehs/P01/BAT-AGE-01/temperature_c").expect("valid");
+        assert_eq!(parsed.0, "P01");
+        assert_eq!(parsed.1, "BAT-AGE-01");
+        assert_eq!(parsed.2, "temperature_c");
+        assert!(parse_mqtt_topic("invalid/topic").is_none());
+    }
 
     #[test]
     fn battery_chamber_temperature_triggers_critical_alert() {

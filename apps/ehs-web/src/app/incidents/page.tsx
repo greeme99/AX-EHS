@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { AttachmentPanel } from "@/components/AttachmentPanel";
+import { SafetyRatesBar } from "@/components/BenchmarkPanels";
 
 interface IncidentItem {
   id: string;
@@ -374,6 +375,7 @@ export default function IncidentsPage() {
           />
         </section>
       ) : null}
+      <SafetyRatesBar />
     </div>
   );
 }

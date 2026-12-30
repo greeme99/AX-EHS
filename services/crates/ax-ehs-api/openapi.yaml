@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 1.4.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.4 (2단계 위험성평가 8단계·QR 공개 MSDS·사용자 승인 포함, 54개 라우트)
+  version: 1.5.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.5 (벤치마킹 Top 4 100% 보완 포함, 62개 라우트)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -465,3 +465,56 @@ paths:
       security: [{ bearerAuth: [] }]
       responses:
         "200": { description: 처리 결과 }
+  /api/v1/ehs/compliance/sapa-checks:
+    get:
+      summary: 중대재해처벌법 시행령 제4·5조 의무이행 자가진단 및 실시간 이행률
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: SAPA 체크리스트 및 이행률 }
+  /api/v1/ehs/compliance/sapa-checks/{id}/update:
+    post:
+      summary: SAPA 의무이행 증빙·점검일 갱신 (증빙 누락 시 NON_COMPLIANT 판정)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 갱신 결과 }
+  /api/v1/ehs/compliance/iso-docs/{id}/verify:
+    post:
+      summary: ISO 법정서류 초안 [검증] 플래그 확정 해제
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 검증 완료 }
+  /api/v1/ehs/emergency-drills:
+    get:
+      summary: 비상 대응 체크리스트 및 모의훈련 이력 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 훈련 이력 목록 }
+    post:
+      summary: 비상 대응 모의훈련 결과 등록
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 등록 완료 }
+  /api/v1/ehs/incidents/{id}/root-cause:
+    post:
+      summary: 사고 5-Why 원인조사 및 LTIR/TRIR 입력값 갱신
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 갱신 완료 }
+  /api/v1/ehs/analytics/safety-rates:
+    get:
+      summary: 글로벌 표준 안전지표 LTIR·TRIR 집계
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: LTIR/TRIR 산출 결과 }
+  /api/v1/ehs/analytics/esg-audit:
+    get:
+      summary: 글로벌 고객사 감사 대응 RoHS/REACH·ISO·폐기물·배출 통합 매트릭스
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: ESG 감사 요약 }
+  /api/v1/ehs/work-permits/{id}/checklist:
+    post:
+      summary: 고위험 작업허가(PTW) 작업 전 안전 체크리스트 및 도급 검증 저장
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 저장 완료 }

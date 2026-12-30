@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { EsgAuditBar } from "@/components/BenchmarkPanels";
 
 interface WasteItem {
   id: string;
@@ -588,6 +589,7 @@ export default function EnvironmentPage() {
           </form>
         </div>
       )}
+      <EsgAuditBar />
     </div>
   );
 }

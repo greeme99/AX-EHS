@@ -1,8 +1,24 @@
 {
   "project": "AX-EHS",
-  "latestVersion": "v1.2.0",
+  "latestVersion": "v1.3.0",
   "updatedAt": "2026-12-30",
   "versions": [
+    {
+      "version": "v1.3.0",
+      "date": "2026-12-30",
+      "commit": "HEAD",
+      "tag": "v1.3.0",
+      "file": "AX-EHS_progress_report_v1.3.0.html",
+      "overallPct": 100,
+      "apiRoutes": 62,
+      "webPages": 12,
+      "migrations": 10,
+      "rustTests": "24/24",
+      "webTests": "2/2",
+      "smoke": "12/12",
+      "e2e": "15/15",
+      "summary": "벤치마킹 Top 4 기능 보완 100% 완료 — SAPA 제4·5조 자가진단, ISO 검증 해제, 비상대응 훈련·MQTT 브리지, LTIR/TRIR·5-Why, PTW 체크리스트, RoHS/REACH ESG 감사"
+    },
     {
       "version": "v1.2.0",
       "date": "2026-12-30",

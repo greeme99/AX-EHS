@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ehsFetch, getActivePlantParam } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { EmergencyDrillsPanel } from "@/components/BenchmarkPanels";
 
 interface AlertItem {
   id: string;
@@ -290,6 +291,7 @@ export default function MonitoringPage() {
           </button>
         </form>
       </section>
+      <EmergencyDrillsPanel />
     </div>
   );
 }

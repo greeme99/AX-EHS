@@ -2,6 +2,7 @@
 
 mod amp;
 mod attachments;
+mod benchmark;
 mod compliance;
 mod idempotency;
 mod outbox;
@@ -278,6 +279,38 @@ pub fn build_router(state: AppState) -> Router {
             post(phase2::approve_user_change),
         )
         .route(
+            "/api/v1/ehs/compliance/sapa-checks",
+            get(benchmark::list_sapa_checks),
+        )
+        .route(
+            "/api/v1/ehs/compliance/sapa-checks/:id/update",
+            post(benchmark::update_sapa_check),
+        )
+        .route(
+            "/api/v1/ehs/compliance/iso-docs/:id/verify",
+            post(benchmark::verify_iso_doc),
+        )
+        .route(
+            "/api/v1/ehs/emergency-drills",
+            get(benchmark::list_emergency_drills).post(benchmark::create_emergency_drill),
+        )
+        .route(
+            "/api/v1/ehs/incidents/:id/root-cause",
+            post(benchmark::update_incident_root_cause),
+        )
+        .route(
+            "/api/v1/ehs/analytics/safety-rates",
+            get(benchmark::get_safety_rates),
+        )
+        .route(
+            "/api/v1/ehs/analytics/esg-audit",
+            get(benchmark::get_esg_audit),
+        )
+        .route(
+            "/api/v1/ehs/work-permits/:id/checklist",
+            post(benchmark::update_ptw_checklist),
+        )
+        .route(
             "/api/v1/internal/outbox/dispatch",
             post(outbox::handle_dispatch_outbox),
         )
@@ -395,6 +428,14 @@ mod tests {
             "/api/v1/ehs/users/pending:",
             "/api/v1/ehs/users/sync-diff:",
             "/api/v1/ehs/users/approve:",
+            "/api/v1/ehs/compliance/sapa-checks:",
+            "/api/v1/ehs/compliance/sapa-checks/{id}/update:",
+            "/api/v1/ehs/compliance/iso-docs/{id}/verify:",
+            "/api/v1/ehs/emergency-drills:",
+            "/api/v1/ehs/incidents/{id}/root-cause:",
+            "/api/v1/ehs/analytics/safety-rates:",
+            "/api/v1/ehs/analytics/esg-audit:",
+            "/api/v1/ehs/work-permits/{id}/checklist:",
             "/api/v1/internal/events/mdm-org-updated:",
             "/api/v1/internal/events/mdm-item-upserted:",
             "/api/v1/internal/events/mdm-partner-upserted:",
