@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 1.3.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.3 (법령 개정 자동 확인·ISO 45001/14001 주기 알림 포함, 45개 라우트)
+  version: 1.4.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.4 (2단계 위험성평가 8단계·QR 공개 MSDS·사용자 승인 포함, 54개 라우트)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -408,3 +408,60 @@ paths:
       summary: ISO 서류 D-Day 재계산 및 단계별 Outbox 알림 발송
       responses:
         "200": { description: 일일 점검 결과 보고서 }
+  /api/v1/ehs/risk-workflow/criteria:
+    get:
+      summary: 사업장별 위험성평가 기준표 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 위험성평가 기준표 }
+  /api/v1/ehs/risk-workflow/{id}/items:
+    post:
+      summary: 위험성평가 항목·근로자 참여 저장 (baseRev 낙관적 충돌 409)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 저장 결과 및 갱신 rev }
+        "409": { description: rev 충돌 }
+  /api/v1/ehs/risk-workflow/{id}/ai-draft:
+    post:
+      summary: 위험성평가 AI 초안 제안 생성 (review=PENDING, API 키 보류 시 시뮬레이션)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 생성된 AI 초안 항목 }
+  /api/v1/ehs/risk-workflow/{id}/transition:
+    post:
+      summary: 위험성평가 8단계 상태 전이 (가드·작성자≠승인자·rev 충돌 강제)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 전이 결과 }
+        "409": { description: 가드 실패 또는 rev 충돌 }
+  /api/v1/public/msds/{qr_token}:
+    get:
+      summary: QR 라벨용 공개 MSDS 경고표지 조회 (무인증·최소 필드 화이트리스트·분당 60회 제한)
+      responses:
+        "200": { description: 공개 MSDS 최소 필드 }
+        "404": { description: 미존재 또는 토큰 오류 }
+        "429": { description: 속도 제한 초과 }
+  /api/v1/ehs/chemicals/{id}/rotate-qr:
+    post:
+      summary: 분실·유출 라벨 무효화용 QR 토큰 재발급
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 재발급된 QR 토큰 }
+  /api/v1/ehs/users/pending:
+    get:
+      summary: ERP/HRP 사용자 변경 승인 대기 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 승인 대기 목록 }
+  /api/v1/ehs/users/sync-diff:
+    post:
+      summary: ERP/HRP 사용자 diff 반영 (min_ratio_guard 80%·권한 자동 부여 금지·퇴직 즉시 차단)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 처리 요약 }
+  /api/v1/ehs/users/approve:
+    post:
+      summary: 사용자 변경 승인/거부 (본인 승인 금지·상위 권한 ehs:admin 필수)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 처리 결과 }

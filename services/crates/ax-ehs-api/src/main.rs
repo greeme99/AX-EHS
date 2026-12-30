@@ -8,6 +8,7 @@ mod outbox;
 mod p2;
 mod p3;
 mod p4;
+mod phase2;
 mod safety;
 mod sync;
 
@@ -36,6 +37,7 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub outbox: outbox::OutboxRelayConfig,
     pub compliance: compliance::ComplianceConfig,
+    pub rate_limiter: phase2::RateLimiter,
 }
 
 #[tokio::main]
@@ -97,6 +99,7 @@ async fn main() {
         http,
         outbox: outbox_cfg,
         compliance: compliance_cfg,
+        rate_limiter: phase2::RateLimiter::default(),
     };
 
     let app = build_router(state);
@@ -106,9 +109,12 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("failed to bind AX-EHS API address");
-    axum::serve(listener, app)
-        .await
-        .expect("AX-EHS API server error");
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("AX-EHS API server error");
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -236,6 +242,42 @@ pub fn build_router(state: AppState) -> Router {
             post(compliance::handle_daily_check),
         )
         .route(
+            "/api/v1/ehs/risk-workflow/criteria",
+            get(phase2::get_risk_criteria),
+        )
+        .route(
+            "/api/v1/ehs/risk-workflow/:id/items",
+            post(phase2::update_risk_items),
+        )
+        .route(
+            "/api/v1/ehs/risk-workflow/:id/ai-draft",
+            post(phase2::generate_risk_ai_draft),
+        )
+        .route(
+            "/api/v1/ehs/risk-workflow/:id/transition",
+            post(phase2::transition_risk_workflow),
+        )
+        .route(
+            "/api/v1/public/msds/:qr_token",
+            get(phase2::get_public_msds),
+        )
+        .route(
+            "/api/v1/ehs/chemicals/:id/rotate-qr",
+            post(phase2::rotate_chemical_qr),
+        )
+        .route(
+            "/api/v1/ehs/users/pending",
+            get(phase2::list_pending_users),
+        )
+        .route(
+            "/api/v1/ehs/users/sync-diff",
+            post(phase2::sync_user_diff),
+        )
+        .route(
+            "/api/v1/ehs/users/approve",
+            post(phase2::approve_user_change),
+        )
+        .route(
             "/api/v1/internal/outbox/dispatch",
             post(outbox::handle_dispatch_outbox),
         )
@@ -344,6 +386,15 @@ mod tests {
             "/api/v1/ehs/compliance/iso-docs/{id}/ack-law:",
             "/api/v1/ehs/compliance/sync-laws:",
             "/api/v1/ehs/compliance/daily-check:",
+            "/api/v1/ehs/risk-workflow/criteria:",
+            "/api/v1/ehs/risk-workflow/{id}/items:",
+            "/api/v1/ehs/risk-workflow/{id}/ai-draft:",
+            "/api/v1/ehs/risk-workflow/{id}/transition:",
+            "/api/v1/public/msds/{qr_token}:",
+            "/api/v1/ehs/chemicals/{id}/rotate-qr:",
+            "/api/v1/ehs/users/pending:",
+            "/api/v1/ehs/users/sync-diff:",
+            "/api/v1/ehs/users/approve:",
             "/api/v1/internal/events/mdm-org-updated:",
             "/api/v1/internal/events/mdm-item-upserted:",
             "/api/v1/internal/events/mdm-partner-upserted:",
