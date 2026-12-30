@@ -1,0 +1,55 @@
+{
+  "project": "AX-EHS",
+  "latestVersion": "v1.2.0",
+  "updatedAt": "2026-12-30",
+  "versions": [
+    {
+      "version": "v1.2.0",
+      "date": "2026-12-30",
+      "commit": "ffa64c6",
+      "tag": "v1.2.0",
+      "file": "AX-EHS_progress_report_v1.2.0.html",
+      "overallPct": 93,
+      "apiRoutes": 54,
+      "webPages": 12,
+      "migrations": 9,
+      "rustTests": "22/22",
+      "webTests": "2/2",
+      "smoke": "12/12",
+      "e2e": "15/15",
+      "summary": "법령·ISO 자동알림(/compliance), 3축 통합 상태 봉투, 위험성평가 8단계(/safety), QR 공개 MSDS(/msds-view), ERP 사용자 승인 워크플로우, 폐쇄망 정적 자원 검증"
+    },
+    {
+      "version": "v1.1.0",
+      "date": "2026-12-30",
+      "commit": "11407ad",
+      "tag": "v1.1.0",
+      "file": "AX-EHS_progress_report_v1.2.0.html#v1.1.0",
+      "overallPct": 84,
+      "apiRoutes": 34,
+      "webPages": 10,
+      "migrations": 7,
+      "rustTests": "15/15",
+      "webTests": "2/2",
+      "smoke": "12/12",
+      "e2e": "15/15",
+      "summary": "Keycloak 실토큰 PKCE E2E 스위트, 법정 증적 첨부파일, 실시간 알림 피드(STD-UI-09), AX-AMP 위임 어댑터, 5개 언어 i18n, IoT 배치 수집"
+    },
+    {
+      "version": "v1.0.0",
+      "date": "2026-12-30",
+      "commit": "8e2d56f",
+      "tag": "v1.0.0",
+      "file": "AX-EHS_progress_report_v1.2.0.html#v1.0.0",
+      "overallPct": 72,
+      "apiRoutes": 30,
+      "webPages": 10,
+      "migrations": 6,
+      "rustTests": "12/12",
+      "webTests": "1/1",
+      "smoke": "12/12",
+      "e2e": "N/A",
+      "summary": "P0~P4C 전 단계 완료, MDM Snapshot Pull, Idempotency-Key(STD-ARC-04), 7개 사업장 드릴다운, 화학물질 취급대장, Dockerfiles"
+    }
+  ]
+}
