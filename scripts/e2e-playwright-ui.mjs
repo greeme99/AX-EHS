@@ -23,6 +23,8 @@ const ROUTES = [
   { path: "/monitoring", mustContain: "비상 대응" },
   { path: "/compliance", mustContain: "법령" },
   { path: "/msds-view", mustContain: "QR 토큰" },
+  { path: "/playbooks", mustContain: "PB-01" },
+  { path: "/manual", mustContain: "MAN-HOME" },
 ];
 
 let pass = 0;
@@ -87,7 +89,7 @@ try {
   await page.waitForTimeout(300);
 
   const navLinks = await page.locator("nav a").count();
-  check(navLinks >= 7, `GNB/Tab navigation links >= 7 (found ${navLinks})`);
+  check(navLinks >= 9, `GNB/Tab navigation links >= 9 (found ${navLinks})`);
 
   const langSelect = page.locator("select").filter({ hasText: "KO" }).first();
   if ((await langSelect.count()) > 0) {

@@ -45,6 +45,8 @@ const TABS = [
   { href: "/environment", key: "tabEnvironment" as const, isHome: false },
   { href: "/monitoring", key: "tabMonitoring" as const, isHome: false },
   { href: "/compliance", key: "tabCompliance" as const, isHome: false },
+  { href: "/playbooks", key: "tabPlaybooks" as const, isHome: false },
+  { href: "/manual", key: "tabManual" as const, isHome: false },
 ];
 
 const SITES = [
