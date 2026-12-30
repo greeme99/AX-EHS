@@ -14,6 +14,25 @@ interface RiskRow {
   likelihood: number;
   severity: number;
   status: string;
+  workflowState?: string;
+  rev?: number;
+}
+
+const RISK_STAGES = [
+  "DRAFT",
+  "PARTICIPATION",
+  "ASSESSED",
+  "ACTION_PLANNED",
+  "ACTION_DONE",
+  "VERIFIED",
+  "APPROVED",
+  "CLOSED",
+] as const;
+
+function nextRiskStage(current?: string): string | null {
+  const idx = RISK_STAGES.indexOf((current ?? "DRAFT") as (typeof RISK_STAGES)[number]);
+  if (idx === -1 || idx >= RISK_STAGES.length - 1) return null;
+  return RISK_STAGES[idx + 1];
 }
 
 interface TbmRow {
@@ -80,6 +99,7 @@ export default function SafetyPage() {
   const [risks, setRisks] = useState<RiskRow[]>(FALLBACK_RISKS);
   const [tbms, setTbms] = useState<TbmRow[]>(FALLBACK_TBMS);
   const [permits, setPermits] = useState<WorkPermitRow[]>(FALLBACK_PTWS);
+  const [workflowMsg, setWorkflowMsg] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [hazardFactor, setHazardFactor] = useState("");
@@ -116,6 +136,39 @@ export default function SafetyPage() {
     window.addEventListener("ehs-site-change", onSite);
     return () => window.removeEventListener("ehs-site-change", onSite);
   }, [loadData]);
+
+  const generateAiDraft = async (risk: RiskRow) => {
+    try {
+      const res = await ehsFetch<{ rev: number; notice: string }>(
+        `/api/v1/ehs/risk-workflow/${risk.id}/ai-draft`,
+        { method: "POST" }
+      );
+      setWorkflowMsg(`[${risk.title}] AI 초안 추가됨 (rev ${res.rev}) — ${res.notice}`);
+      await loadData();
+    } catch (err) {
+      setWorkflowMsg(err instanceof Error ? err.message : "AI 초안 생성 실패");
+    }
+  };
+
+  const transitionStage = async (risk: RiskRow, to: string) => {
+    try {
+      const res = await ehsFetch<{ workflowState: string; rev: number }>(
+        `/api/v1/ehs/risk-workflow/${risk.id}/transition`,
+        {
+          method: "POST",
+          body: JSON.stringify({ to, baseRev: risk.rev ?? 1 }),
+        }
+      );
+      setWorkflowMsg(`[${risk.title}] ${res.workflowState} 전이 완료 (rev ${res.rev})`);
+      await loadData();
+    } catch (err) {
+      setWorkflowMsg(
+        err instanceof Error
+          ? `[가드/충돌] ${err.message}`
+          : "상태 전이 조건을 충족하지 못했습니다."
+      );
+    }
+  };
 
   const addRisk = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -344,61 +397,82 @@ export default function SafetyPage() {
       </div>
 
       {tab === "risk" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
-            <table className="w-full text-xs">
-              <thead className="bg-[var(--ax-surface-alt)] text-left">
-                <tr>
-                  <th className="p-2.5">사업장</th>
-                  <th className="p-2.5">공정/설비</th>
-                  <th className="p-2.5">평가 제목</th>
-                  <th className="p-2.5">위험 등급</th>
-                  <th className="p-2.5">상태</th>
-                </tr>
-              </thead>
-              <tbody>
-                {risks.map((r) => {
-                  const badge = gradeBadge(r.likelihood * r.severity);
-                  return (
-                    <tr key={r.id} className="border-t border-[var(--ax-border)]">
-                      <td className="p-2.5 font-semibold">{r.plantCode}</td>
-                      <td className="p-2.5">{r.workCenterCode ?? "-"}</td>
-                      <td className="p-2.5">
-                        <div className="font-medium">{r.title}</div>
-                        <div className="opacity-65">{r.hazardFactor}</div>
-                      </td>
-                      <td className="p-2.5">
-                        <span className={`px-2 py-0.5 rounded font-bold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                      </td>
-                      <td className="p-2.5 space-x-1">
-                        <span className="font-semibold">{r.status}</span>
-                        {r.status === "DRAFT" ? (
-                          <button
-                            type="button"
-                            onClick={() => void reviewRisk(r.id, "APPROVED")}
-                            className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
-                          >
-                            승인
-                          </button>
-                        ) : null}
-                        {r.status === "APPROVED" ? (
-                          <button
-                            type="button"
-                            onClick={() => void reviewRisk(r.id, "CLOSED")}
-                            className="px-2 py-0.5 rounded bg-slate-600 text-white font-semibold"
-                          >
-                            마감
-                          </button>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        <div className="space-y-4">
+          {workflowMsg ? (
+            <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+              {workflowMsg}
+            </div>
+          ) : null}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-[var(--ax-surface-alt)] text-left">
+                  <tr>
+                    <th className="p-2.5">사업장</th>
+                    <th className="p-2.5">공정/설비</th>
+                    <th className="p-2.5">평가 제목</th>
+                    <th className="p-2.5">위험 등급</th>
+                    <th className="p-2.5">8단계 워크플로우 (rev)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {risks.map((r) => {
+                    const badge = gradeBadge(r.likelihood * r.severity);
+                    const wf = r.workflowState ?? r.status;
+                    const next = nextRiskStage(wf);
+                    return (
+                      <tr key={r.id} className="border-t border-[var(--ax-border)]">
+                        <td className="p-2.5 font-semibold">{r.plantCode}</td>
+                        <td className="p-2.5">{r.workCenterCode ?? "-"}</td>
+                        <td className="p-2.5">
+                          <div className="font-medium">{r.title}</div>
+                          <div className="opacity-65">{r.hazardFactor}</div>
+                        </td>
+                        <td className="p-2.5">
+                          <span className={`px-2 py-0.5 rounded font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        </td>
+                        <td className="p-2.5 space-x-1 space-y-1">
+                          <div className="font-mono font-semibold text-[11px]">
+                            {wf} <span className="opacity-60">v{r.rev ?? 1}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {wf === "DRAFT" ? (
+                              <button
+                                type="button"
+                                onClick={() => void generateAiDraft(r)}
+                                className="px-2 py-0.5 rounded bg-indigo-600 text-white font-semibold"
+                              >
+                                AI 초안
+                              </button>
+                            ) : null}
+                            {next ? (
+                              <button
+                                type="button"
+                                onClick={() => void transitionStage(r, next)}
+                                className="px-2 py-0.5 rounded bg-emerald-600 text-white font-semibold"
+                              >
+                                → {next}
+                              </button>
+                            ) : null}
+                            {r.status === "DRAFT" ? (
+                              <button
+                                type="button"
+                                onClick={() => void reviewRisk(r.id, "APPROVED")}
+                                className="px-2 py-0.5 rounded border border-emerald-600 text-emerald-700 font-semibold"
+                              >
+                                빠른승인
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
           <form
             onSubmit={addRisk}
@@ -449,6 +523,7 @@ export default function SafetyPage() {
               등록
             </button>
           </form>
+          </div>
         </div>
       ) : tab === "tbm" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">

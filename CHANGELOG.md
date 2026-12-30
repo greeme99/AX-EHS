@@ -1,5 +1,12 @@
 # Changelog — AX-EHS
 
+## [v1.2.0] - 2026-12-30
+
+### 주요 구현
+- **법령 개정 자동 확인 & ISO 45001/14001 법정서류 주기 알림 (`/compliance`, `929b70d`)** — PostgreSQL `ehs` 5개 테이블 신설, 국내 공장(`P01`–`P03`) 15종 ISO 초안 서류 시드, 정책 (B) 고정 주기 만기 재계산, `notified_stage` 중복 방지·7일 지연 재알림, `law.go.kr` 단건·배열 JSON 정규화 및 `GEMINI_API_KEY` 마스킹, `alerts/feed` 연동, `ISO_DOC` 증빙 첨부 지원.
+- **2단계 3축 통합 상태 봉투·위험성평가 8단계·QR 공개 MSDS·사용자 승인 (`0b3a02a`)** — `workflow_state`/`flags[]`/`rev` 통합 상태, `ehs.risk_criteria`·`ehs.user_change_requests` 신설, 8단계 위험성평가 상태머신(`DRAFT → ... → CLOSED`, `baseRev` 409 충돌, 가드 강제, SoD 작성자≠승인자, 시뮬레이션 AI 초안), 무인증 QR 공개 MSDS 화이트리스트(`GET /api/v1/public/msds/:qr_token`, IP당 분당 60회 제한), `/msds-view` 안전 렌더링 화면 및 `scripts/verify-offline-assets.sh` 외부 CDN 0건 검증.
+- **UI 워크플로우 연결** — `/safety` 위험성평가 테이블 8단계 조작 패널(`AI 초안`, `→ 다음단계`, `rev`, 가드/충돌 메시지), `/chemicals` `QR 라벨 열기` 링크(`/msds-view?t=...`) 및 `QR 재발급` 버튼.
+
 ## [v1.1.0] - 2026-12-30
 
 ### 주요 구현

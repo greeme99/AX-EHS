@@ -75,6 +75,8 @@ pub struct RiskAssessmentRow {
     pub risk_grade: String,
     pub mitigation_plan: String,
     pub status: String,
+    pub workflow_state: String,
+    pub rev: i32,
     pub assessor_emp_no: String,
     pub created_at: DateTime<Utc>,
 }
@@ -223,7 +225,8 @@ pub async fn list_risk_assessments(
 
     let rows = sqlx::query(
         "SELECT id, company_code, plant_code, work_center_code, machine_code, title, hazard_factor,
-                likelihood, severity, risk_score, mitigation_plan, status, assessor_emp_no, created_at
+                likelihood, severity, risk_score, mitigation_plan, status, workflow_state, rev,
+                assessor_emp_no, created_at
          FROM ehs.risk_assessments
          WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
          ORDER BY created_at DESC
@@ -257,6 +260,8 @@ pub async fn list_risk_assessments(
                 risk_grade: risk_grade(likelihood, severity).to_string(),
                 mitigation_plan: r.get("mitigation_plan"),
                 status: r.get("status"),
+                workflow_state: r.get("workflow_state"),
+                rev: r.get("rev"),
                 assessor_emp_no: r.get("assessor_emp_no"),
                 created_at: r.get("created_at"),
             }
@@ -333,6 +338,8 @@ pub async fn create_risk_assessment(
         risk_grade: risk_grade(req.likelihood, req.severity).to_string(),
         mitigation_plan: req.mitigation_plan,
         status: "DRAFT".to_string(),
+        workflow_state: "DRAFT".to_string(),
+        rev: 1,
         assessor_emp_no: user.sub,
         created_at: row.get("created_at"),
     }))

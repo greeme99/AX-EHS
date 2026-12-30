@@ -131,6 +131,7 @@ pub struct ChemicalRow {
     pub rohs_compliant: bool,
     pub reach_svhc: bool,
     pub storage_location: Option<String>,
+    pub qr_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -653,7 +654,7 @@ pub async fn list_chemicals(
 
     let rows = sqlx::query(
         "SELECT id, company_code, plant_code, item_code, chemical_name, cas_no, ghs_codes,
-                sds_version, rohs_compliant, reach_svhc, storage_location
+                sds_version, rohs_compliant, reach_svhc, storage_location, qr_token
          FROM ehs.chemical_profiles
          WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
          ORDER BY updated_at DESC LIMIT 100",
@@ -681,6 +682,7 @@ pub async fn list_chemicals(
             rohs_compliant: r.get("rohs_compliant"),
             reach_svhc: r.get("reach_svhc"),
             storage_location: r.get("storage_location"),
+            qr_token: r.get("qr_token"),
         })
         .collect();
 
@@ -700,6 +702,7 @@ pub async fn create_chemical(
     }
 
     let id = Uuid::new_v4();
+    let qr_token = Uuid::new_v4().simple().to_string();
     let company = user.company_code_or_default().to_string();
     let mut tx = state.db.begin().await.map_err(|e| {
         tracing::error!(error = %e, "failed to begin chemical tx");
@@ -709,8 +712,8 @@ pub async fn create_chemical(
     sqlx::query(
         "INSERT INTO ehs.chemical_profiles
             (id, company_code, plant_code, item_code, mdm_item_id, chemical_name, cas_no,
-             ghs_codes, sds_version, rohs_compliant, reach_svhc, storage_location)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+             ghs_codes, sds_version, rohs_compliant, reach_svhc, storage_location, qr_token)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(&company)
@@ -724,6 +727,7 @@ pub async fn create_chemical(
     .bind(req.rohs_compliant)
     .bind(req.reach_svhc)
     .bind(&req.storage_location)
+    .bind(&qr_token)
     .execute(&mut *tx)
     .await
     .map_err(|e| {
@@ -780,6 +784,7 @@ pub async fn create_chemical(
             rohs_compliant: req.rohs_compliant,
             reach_svhc: req.reach_svhc,
             storage_location: req.storage_location,
+            qr_token: Some(qr_token),
         })),
     ))
 }

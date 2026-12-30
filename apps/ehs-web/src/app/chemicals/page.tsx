@@ -15,6 +15,7 @@ interface ChemicalItem {
   sdsVersion: string;
   rohsCompliant: boolean;
   reachSvhc: boolean;
+  qrToken?: string | null;
 }
 
 interface UsageLogItem {
@@ -55,6 +56,23 @@ export default function ChemicalsPage() {
   const [quantity, setQuantity] = useState(20);
   const [unit, setUnit] = useState("L");
   const [workNote, setWorkNote] = useState("");
+  const [qrNotice, setQrNotice] = useState<string | null>(null);
+
+  const rotateQr = async (chem: ChemicalItem) => {
+    try {
+      const res = await ehsFetch<{ qrToken: string }>(
+        `/api/v1/ehs/chemicals/${chem.id}/rotate-qr`,
+        { method: "POST" }
+      );
+      setItems((prev) =>
+        prev.map((it) => (it.id === chem.id ? { ...it, qrToken: res.qrToken } : it))
+      );
+      setSelected((prev) => (prev && prev.id === chem.id ? { ...prev, qrToken: res.qrToken } : prev));
+      setQrNotice(`QR 토큰 재발급 완료 (${chem.chemicalName}) — 기존 인쇄 라벨이 무효화되었습니다.`);
+    } catch (err) {
+      setQrNotice(err instanceof Error ? err.message : "QR 토큰 재발급 실패");
+    }
+  };
 
   const loadChemicals = useCallback(async () => {
     const plant = getActivePlantParam();
@@ -289,8 +307,32 @@ export default function ChemicalsPage() {
                 CAS {selected.casNo} · 사업장 {selected.plantCode}
               </p>
             </div>
-            <span className="text-xs font-semibold">기록 {usageLogs.length}건</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {selected.qrToken ? (
+                <a
+                  href={`/msds-view?t=${encodeURIComponent(selected.qrToken)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-2.5 py-1 rounded border border-blue-600 text-blue-700 text-xs font-semibold hover:bg-blue-50"
+                >
+                  QR 라벨 열기
+                </a>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void rotateQr(selected)}
+                className="px-2.5 py-1 rounded border border-slate-400 text-xs font-semibold hover:bg-[var(--ax-surface-alt)]"
+              >
+                QR 재발급
+              </button>
+              <span className="text-xs font-semibold">기록 {usageLogs.length}건</span>
+            </div>
           </div>
+          {qrNotice ? (
+            <div className="rounded border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-800">
+              {qrNotice}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2">
