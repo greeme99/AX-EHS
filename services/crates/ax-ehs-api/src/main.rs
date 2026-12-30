@@ -2,6 +2,7 @@
 
 mod amp;
 mod attachments;
+mod compliance;
 mod idempotency;
 mod outbox;
 mod p2;
@@ -34,6 +35,7 @@ pub struct AppState {
     pub attachments_dir: String,
     pub http: reqwest::Client,
     pub outbox: outbox::OutboxRelayConfig,
+    pub compliance: compliance::ComplianceConfig,
 }
 
 #[tokio::main]
@@ -80,7 +82,10 @@ async fn main() {
         relay_map,
         internal_event_secret: internal_event_secret.clone(),
     };
+    let compliance_cfg = compliance::ComplianceConfig::from_env();
+    let http = reqwest::Client::new();
     outbox::spawn_outbox_worker(db.clone(), outbox_cfg.clone(), poll_secs);
+    compliance::spawn_compliance_worker(db.clone(), http.clone(), compliance_cfg.clone());
 
     let state = AppState {
         db,
@@ -89,8 +94,9 @@ async fn main() {
         mdm_base_url,
         amp_base_url,
         attachments_dir,
-        http: reqwest::Client::new(),
+        http,
         outbox: outbox_cfg,
+        compliance: compliance_cfg,
     };
 
     let app = build_router(state);
@@ -188,6 +194,46 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/ehs/attachments/:id/download",
             get(attachments::download_attachment),
+        )
+        .route(
+            "/api/v1/ehs/compliance/dashboard",
+            get(compliance::get_dashboard),
+        )
+        .route(
+            "/api/v1/ehs/compliance/laws",
+            get(compliance::list_laws),
+        )
+        .route(
+            "/api/v1/ehs/compliance/laws/search",
+            post(compliance::search_law_candidates),
+        )
+        .route(
+            "/api/v1/ehs/compliance/laws/confirm",
+            post(compliance::confirm_law),
+        )
+        .route(
+            "/api/v1/ehs/compliance/laws/updates",
+            get(compliance::list_law_updates),
+        )
+        .route(
+            "/api/v1/ehs/compliance/iso-docs",
+            get(compliance::list_iso_docs).post(compliance::upsert_iso_doc),
+        )
+        .route(
+            "/api/v1/ehs/compliance/iso-docs/:id/complete",
+            post(compliance::complete_iso_doc),
+        )
+        .route(
+            "/api/v1/ehs/compliance/iso-docs/:id/ack-law",
+            post(compliance::ack_iso_doc_law),
+        )
+        .route(
+            "/api/v1/ehs/compliance/sync-laws",
+            post(compliance::handle_sync_laws),
+        )
+        .route(
+            "/api/v1/ehs/compliance/daily-check",
+            post(compliance::handle_daily_check),
         )
         .route(
             "/api/v1/internal/outbox/dispatch",
@@ -288,6 +334,16 @@ mod tests {
             "/api/v1/ehs/analytics/kpi/publish:",
             "/api/v1/ehs/attachments:",
             "/api/v1/ehs/attachments/{id}/download:",
+            "/api/v1/ehs/compliance/dashboard:",
+            "/api/v1/ehs/compliance/laws:",
+            "/api/v1/ehs/compliance/laws/search:",
+            "/api/v1/ehs/compliance/laws/confirm:",
+            "/api/v1/ehs/compliance/laws/updates:",
+            "/api/v1/ehs/compliance/iso-docs:",
+            "/api/v1/ehs/compliance/iso-docs/{id}/complete:",
+            "/api/v1/ehs/compliance/iso-docs/{id}/ack-law:",
+            "/api/v1/ehs/compliance/sync-laws:",
+            "/api/v1/ehs/compliance/daily-check:",
             "/api/v1/internal/events/mdm-org-updated:",
             "/api/v1/internal/events/mdm-item-upserted:",
             "/api/v1/internal/events/mdm-partner-upserted:",

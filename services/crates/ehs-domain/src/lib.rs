@@ -1,4 +1,6 @@
-// AX-EHS 핵심 도메인 모델(사업장 프로파일, 사업부 유형, PTW 승인 상태 머신)을 정의한다.
+// AX-EHS 핵심 도메인 모델(사업장 프로파일, 사업부 유형, PTW 승인 상태 머신, 법령·ISO 컴플라이언스)을 정의한다.
+
+pub mod compliance;
 
 use serde::{Deserialize, Serialize};
 

@@ -390,7 +390,9 @@ dependencies = [
 name = "ehs-domain"
 version = "1.1.0"
 dependencies = [
+ "chrono",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

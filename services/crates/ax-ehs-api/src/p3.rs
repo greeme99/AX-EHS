@@ -159,7 +159,7 @@ pub async fn list_alert_feed(
         ProblemDetail::internal()
     })?;
 
-    let feed = rows
+    let mut feed: Vec<Value> = rows
         .into_iter()
         .map(|r| {
             let id: Uuid = r.get("id");
@@ -180,6 +180,46 @@ pub async fn list_alert_feed(
             })
         })
         .collect();
+
+    if let Ok(doc_rows) = sqlx::query(
+        "SELECT id, site_code, doc_code, title, base_status, law_flag, updated_at
+         FROM ehs.iso_docs
+         WHERE company_code = $1
+           AND (base_status = 'OVERDUE' OR law_flag = 'LAW_CHANGED')
+           AND ($2::text IS NULL OR site_code = $2)
+         ORDER BY CASE WHEN base_status = 'OVERDUE' THEN 0 ELSE 1 END, updated_at DESC
+         LIMIT 5",
+    )
+    .bind(company)
+    .bind(filter.plant_code.as_deref())
+    .fetch_all(&state.db)
+    .await
+    {
+        for r in doc_rows {
+            let id: Uuid = r.get("id");
+            let site: String = r.get("site_code");
+            let doc_code: String = r.get("doc_code");
+            let title: String = r.get("title");
+            let base: String = r.get("base_status");
+            let flag: String = r.get("law_flag");
+            let updated_at: DateTime<Utc> = r.get("updated_at");
+            let tag = if base == "OVERDUE" { "ISO-OVERDUE" } else { "LAW-CHANGED" };
+            let desc = if flag == "LAW_CHANGED" {
+                "법령 개정 감지 — 법령·ISO 화면에서 재검토하세요."
+            } else {
+                "법정서류 만기 경과 — 완료 처리를 진행하세요."
+            };
+            feed.push(json!({
+                "id": format!("ehs-iso-{id}"),
+                "kind": "compliance",
+                "tag": tag,
+                "title": format!("[{site}] {doc_code} {title}"),
+                "desc": desc,
+                "time": updated_at.format("%m-%d %H:%M").to_string(),
+                "url": "/compliance"
+            }));
+        }
+    }
 
     Ok(Json(ApiResponse::ok(feed)))
 }

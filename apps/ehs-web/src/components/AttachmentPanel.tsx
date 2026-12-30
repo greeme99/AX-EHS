@@ -24,7 +24,7 @@ export function AttachmentPanel({
   plantCode,
   title,
 }: {
-  entityType: "CHEMICAL_SDS" | "INCIDENT" | "WORK_PERMIT" | "FORM_SUBMISSION";
+  entityType: "CHEMICAL_SDS" | "INCIDENT" | "WORK_PERMIT" | "FORM_SUBMISSION" | "ISO_DOC";
   entityId: string;
   plantCode: string;
   title: string;

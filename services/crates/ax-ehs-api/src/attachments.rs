@@ -151,7 +151,7 @@ pub async fn upload_attachment(
 
     if !matches!(
         entity_type.as_str(),
-        "CHEMICAL_SDS" | "INCIDENT" | "WORK_PERMIT" | "FORM_SUBMISSION"
+        "CHEMICAL_SDS" | "INCIDENT" | "WORK_PERMIT" | "FORM_SUBMISSION" | "ISO_DOC"
     ) {
         return Err(ProblemDetail::bad_request("Unsupported entityType."));
     }

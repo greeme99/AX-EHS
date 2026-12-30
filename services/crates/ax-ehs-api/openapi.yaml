@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: AX-EHS Domain API
-  version: 1.2.0
-  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.2 (실시간 경보 피드·AX-AMP 위임 포함, 34개 라우트)
+  version: 1.3.0
+  description: AX-EHS 스마트 환경·보건·안전 통합 시스템 REST API v1.3 (법령 개정 자동 확인·ISO 45001/14001 주기 알림 포함, 45개 라우트)
 servers:
   - url: http://127.0.0.1:4150
     description: Local Rust API Server
@@ -345,3 +345,66 @@ paths:
       summary: STD-ARC-13 MDM Snapshot Pull 부트스트랩 일괄 동기화
       responses:
         "200": { description: 사업장·품목·거래처 동기화 건수 }
+  /api/v1/ehs/compliance/dashboard:
+    get:
+      summary: 법령·ISO 컴플라이언스 KPI 요약 및 외부 연동 상태 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 컴플라이언스 대시보드 KPI }
+  /api/v1/ehs/compliance/laws:
+    get:
+      summary: 추적 대상 법령 마스터 목록 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 법령 목록 }
+  /api/v1/ehs/compliance/laws/search:
+    post:
+      summary: 국가법령정보 Open API 후보 법령ID 검색 (LAW_OC 미설정 시 simulation 응답)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 후보 법령 목록 }
+  /api/v1/ehs/compliance/laws/confirm:
+    post:
+      summary: 검수 완료 법령ID를 laws_master 에 확정 등록 (기준선 대기)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 확정 등록 완료 }
+  /api/v1/ehs/compliance/laws/updates:
+    get:
+      summary: 법령 개정 감지 및 Gemini AI 요약 이력 조회
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 개정 이력 목록 }
+  /api/v1/ehs/compliance/iso-docs:
+    get:
+      summary: ISO 45001/14001 법정서류 목록 조회 (우선순위 정렬)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: ISO 법정서류 목록 }
+    post:
+      summary: ISO 법정서류 등록 또는 수정 (법령 다중 연결 지원)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201": { description: 등록/수정 완료 }
+  /api/v1/ehs/compliance/iso-docs/{id}/complete:
+    post:
+      summary: ISO 법정서류 완료 처리 (정책 B 고정 주기 만기 재계산, law_flag 유지)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 완료 처리 결과 }
+  /api/v1/ehs/compliance/iso-docs/{id}/ack-law:
+    post:
+      summary: 법령 개정 플래그 수동 확인 해제 (NO_IMPACT / REVISED + 사유 필수)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: 개정 확인 해제 완료 }
+  /api/v1/ehs/compliance/sync-laws:
+    post:
+      summary: 법령 개정 동기화 즉시 실행 (Admin JWT 또는 내부 시크릿)
+      responses:
+        "200": { description: 동기화 결과 보고서 }
+  /api/v1/ehs/compliance/daily-check:
+    post:
+      summary: ISO 서류 D-Day 재계산 및 단계별 Outbox 알림 발송
+      responses:
+        "200": { description: 일일 점검 결과 보고서 }
