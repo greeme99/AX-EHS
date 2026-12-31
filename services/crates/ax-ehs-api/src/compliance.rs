@@ -74,7 +74,7 @@ impl ComplianceConfig {
                 .to_string(),
             gemini_api_key,
             gemini_model: std::env::var("GEMINI_MODEL")
-                .unwrap_or_else(|_| "gemini-2.0-flash".to_string()),
+                .unwrap_or_else(|_| "gemini-3.5-flash".to_string()),
             sync_enabled,
             sync_hour_kst,
         }

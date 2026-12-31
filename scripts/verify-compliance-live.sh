@@ -36,7 +36,7 @@ if [ -n "${LAW_OC:-}" ]; then
 fi
 
 if [ -n "${GEMINI_API_KEY:-}" ]; then
-  MODEL="${GEMINI_MODEL:-gemini-2.0-flash}"
+  MODEL="${GEMINI_MODEL:-gemini-3.5-flash}"
   G_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 \
     -X POST "https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent" \
     -H "x-goog-api-key: ${GEMINI_API_KEY}" \
