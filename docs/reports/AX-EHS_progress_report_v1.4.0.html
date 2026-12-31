@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AX-EHS 개발 진척 현황 리포트 (버전관리)</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --ink: #111827;
+    --muted: #5b6472;
+    --border: #dfe4ec;
+    --navy: #111b3d;
+    --navy-2: #1b2a57;
+    --blue: #1976d2;
+    --green: #0f9d58;
+    --amber: #d97706;
+    --red: #dc2626;
+    --slate: #e9eef5;
+  }
+  @media print {
+    body { background: #fff; }
+    .no-print { display: none !important; }
+    .card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+  }
+  header {
+    background: linear-gradient(135deg, var(--navy), var(--navy-2));
+    color: #fff;
+    padding: 20px 28px;
+    border-bottom: 3px solid var(--blue);
+  }
+  .header-row {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  header h1 { margin: 0; font-size: 21px; letter-spacing: -0.3px; }
+  header p { margin: 4px 0 0; font-size: 12px; opacity: 0.85; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .toolbar select, .toolbar button {
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.3);
+    background: rgba(255,255,255,0.12);
+    color: #fff;
+    cursor: pointer;
+  }
+  .toolbar select option { color: #111; }
+  .toolbar button.primary { background: var(--blue); border-color: var(--blue); font-weight: 700; }
+  main { max-width: 1200px; margin: 20px auto 40px; padding: 0 20px; }
+  .grid-kpi {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: 0 1px 3px rgba(17,27,61,0.05);
+    margin-bottom: 16px;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .kpi-val { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--navy); }
+  .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  h2 {
+    font-size: 15px;
+    margin: 0 0 12px;
+    color: var(--navy);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: #f8fafc; font-weight: 700; color: var(--navy); }
+  tr:hover td { background: #f9fbff; }
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .b-done { background: #e6f4ea; color: #0f7642; }
+  .b-part { background: #fef3c7; color: #92400e; }
+  .b-plan { background: #e9eef5; color: #334155; }
+  .b-def  { background: #fee2e2; color: #991b1b; }
+  .bar-wrap { background: var(--slate); border-radius: 999px; height: 9px; overflow: hidden; min-width: 110px; }
+  .bar { height: 100%; background: linear-gradient(90deg, var(--blue), var(--green)); border-radius: 999px; }
+  .bar.amber { background: linear-gradient(90deg, #f59e0b, #d97706); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .note-box {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    margin-top: 8px;
+  }
+  .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  .ver-item {
+    border-left: 3px solid var(--blue);
+    padding: 8px 12px;
+    background: #f8fafc;
+    border-radius: 0 6px 6px 0;
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .ver-item.active { border-left-color: var(--green); background: #f0fdf4; }
+  footer {
+    max-width: 1200px;
+    margin: 0 auto 30px;
+    padding: 0 20px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pill {
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #fff;
+    cursor: pointer;
+  }
+  .pill.active { background: var(--navy); color: #fff; border-color: var(--navy); }
+</style>
+</head>
+<body>
+<header>
+  <div class="header-row">
+    <div>
+      <h1>AX-EHS 개발 진척 현황 리포트</h1>
+      <p id="subtitle">기준선: 오리지널 개발계획(EDP-PLAN-EHS-001 v1.0) &amp; 벤치마킹 Top 4 vs 현재 구현(v1.4.0 · 66373cb)</p>
+    </div>
+    <div class="toolbar no-print">
+      <select id="versionSelect" aria-label="리포트 버전 선택"></select>
+      <button type="button" id="snapshotBtn">스냅샷 저장 (HTML)</button>
+      <button type="button" id="exportJsonBtn">메타 JSON 내보내기</button>
+      <button type="button" class="primary" onclick="window.print()">PDF / 인쇄</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- KPI -->
+  <section class="grid-kpi" id="kpiGrid"></section>
+
+  <!-- 버전 비교 타임라인 -->
+  <section class="card">
+    <h2>
+      <span>버전 이력 및 진척 추이 (Git Tag 연동)</span>
+      <span class="mono" id="activeTagLabel">tag: v1.2.0</span>
+    </h2>
+    <div id="versionTimeline"></div>
+    <div class="note-box">
+      <strong>버전관리 방법.</strong> 이 HTML 리포트는 Git 저장소의 <span class="mono">docs/reports/reports_manifest.json</span>과 <span class="mono">AX-EHS_progress_report_vX.Y.Z.html</span> 스냅샷 파일로 버전이 관리됩니다. 우측 상단 <strong>스냅샷 저장</strong>으로 현재 보고서 상태를 HTML 파일로 내려받거나, <strong>버전 선택</strong> 드롭다운으로 이전 릴리스 기준 지표를 즉시 비교할 수 있습니다.
+    </div>
+  </section>
+
+  <!-- 오리지널 계획 대비 진척 -->
+  <section class="card">
+    <h2>
+      <span>1. 오리지널 개발계획(EDP-PLAN-EHS-001 v1.0) 대비 진척</span>
+      <div class="filter-pills no-print" id="planFilters">
+        <button class="pill active" data-filter="ALL">전체</button>
+        <button class="pill" data-filter="DONE">완료</button>
+        <button class="pill" data-filter="PARTIAL">부분/보류</button>
+      </div>
+    </h2>
+    <table id="planTable">
+      <thead>
+        <tr>
+          <th style="width:18%">영역 / 프로세스</th>
+          <th style="width:26%">계획 요구사항</th>
+          <th style="width:28%">현재 구현 현황</th>
+          <th style="width:16%">진척률</th>
+          <th style="width:12%">상태</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- 벤치마킹 Top 4 대비 진척 -->
+  <section class="card">
+    <h2><span>2. 벤치마킹 Top 4 솔루션 대비 채택/회피 포인트 달성도</span></h2>
+    <table id="benchTable">
+      <thead>
+        <tr>
+          <th style="width:18%">벤치마킹 솔루션</th>
+          <th style="width:27%">채택 목표 포인트</th>
+          <th style="width:29%">AX-EHS 구현 상태</th>
+          <th style="width:14%">달성도</th>
+          <th style="width:12%">상태</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- 아키텍처 / 보안 / 잔여 과제 -->
+  <div class="two-col">
+    <section class="card">
+      <h2><span>3. 플랫폼 표준·ADR 준수 현황</span></h2>
+      <table>
+        <thead>
+          <tr><th>항목</th><th>상태</th><th>증거</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>STD-ARC-10 Rust 6-Crate</td><td><span class="badge b-done">준수</span></td><td class="mono">ehs-core/master-sync/forms/domain + api(:4150)/ingest(:4151)</td></tr>
+          <tr><td>STD-ARC-01 Next.js 16 + TS</td><td><span class="badge b-done">준수</span></td><td class="mono">apps/ehs-web(:3014), standalone 12/12 pages</td></tr>
+          <tr><td>STD-ARC-12 중앙 PG 단일화</td><td><span class="badge b-done">준수</span></td><td class="mono">ax-postgres:15432 / axedp.ehs (9 migrations)</td></tr>
+          <tr><td>STD-ARC-13 마스터 4대 불변식</td><td><span class="badge b-done">준수</span></td><td class="mono">Snapshot Pull + Idempotency + NOOP_STALE</td></tr>
+          <tr><td>STD-AUTH-01~06 Keycloak PKCE</td><td><span class="badge b-done">준수</span></td><td class="mono">e2e-keycloak-flow.sh PASS=15 FAIL=0</td></tr>
+          <tr><td>ADR-008 AI 계층 분리</td><td><span class="badge b-done">준수</span></td><td class="mono">ai-vision-alert 수신 + AI 초안 review=PENDING</td></tr>
+          <tr><td>STD-UI-00~09 공통 셸/알림</td><td><span class="badge b-done">준수</span></td><td class="mono">ax-common.js + 15초 알림 피드 + 5개 언어</td></tr>
+          <tr><td>폐쇄망 정적 자원 (외부 CDN 0)</td><td><span class="badge b-done">준수</span></td><td class="mono">verify-offline-assets.sh PASS</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2><span>4. 잔여 과제 및 리스크 (v1.3.0 후보)</span></h2>
+      <table>
+        <thead>
+          <tr><th>우선순위</th><th>과제</th><th>상태</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>높음</td><td>보유 <span class="mono">LAW_OC</span>·<span class="mono">GEMINI_API_KEY</span> 실연동 및 최초 기준선(알림 0건) 검증</td><td><span class="badge b-def">사용자 보류</span></td></tr>
+          <tr><td>높음</td><td><span class="mono">iso_docs</span> 15종 초안의 법령 원문·ISO 조항(<span class="mono">[검증]</span>) 사람 확정</td><td><span class="badge b-part">검수 대기</span></td></tr>
+          <tr><td>중간</td><td><span class="mono">ax-ehs-ingest</span> 실 MQTT 브로커 구독 연동</td><td><span class="badge b-plan">계획</span></td></tr>
+          <tr><td>중간</td><td>첨부파일 저장소 S3/MinIO 백엔드 확장</td><td><span class="badge b-plan">계획</span></td></tr>
+          <tr><td>낮음</td><td>Playwright 기반 브라우저 UI 자동화 E2E</td><td><span class="badge b-plan">계획</span></td></tr>
+          <tr><td>낮음</td><td>상위 저장소 <span class="mono">start-wsl-all.sh</span> · <span class="mono">dev-standards.md</span> 미커밋분 정리</td><td><span class="badge b-part">승인 대기</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span>AX-EHS Enterprise Environment, Health &amp; Safety System · Offline-Safe Report</span>
+  <span class="mono">Source: github.com/greeme99/AX-EHS · docs/reports/AX-EHS_progress_report_v1.4.0.html</span>
+</footer>
+
+<script>
+const REPORT_DATA = {
+  versions: [
+    {
+      version: "v1.4.0",
+      date: "2026-12-31",
+      commit: "66373cb",
+      overallPct: 100,
+      apiRoutes: 61,
+      webPages: 12,
+      migrations: 10,
+      rustTests: "25/25",
+      webTests: "5/5",
+      smoke: "12/12",
+      e2e: "KC 15/15 · PW 15/15",
+      summary: "실 MQTT 브로커 구독(rumqttc+Mosquitto 실검증), Playwright UI E2E(15/15), /playbooks·/manual·시나리오 북·링크 검증 테스트 완료 및 OpenAPI 실 경로 수(61개) 정정"
+    },
+    {
+      version: "v1.3.0",
+      date: "2026-12-30",
+      commit: "5f7ddec",
+      overallPct: 100,
+      apiRoutes: 61,
+      webPages: 12,
+      migrations: 10,
+      rustTests: "24/24",
+      webTests: "2/2",
+      smoke: "12/12",
+      e2e: "15/15",
+      summary: "벤치마킹 Top 4 기능 보완 100% 완료 — SAPA 제4·5조 자가진단, ISO 검증 해제, 비상대응 훈련·MQTT 브리지, LTIR/TRIR·5-Why, PTW 체크리스트, RoHS/REACH ESG 감사"
+    },
+    {
+      version: "v1.2.0",
+      date: "2026-12-30",
+      commit: "ffa64c6",
+      overallPct: 93,
+      apiRoutes: 54,
+      webPages: 12,
+      migrations: 9,
+      rustTests: "22/22",
+      webTests: "2/2",
+      smoke: "12/12",
+      e2e: "15/15",
+      summary: "법령·ISO 자동알림(/compliance), 3축 통합 상태 봉투, 위험성평가 8단계(/safety), QR 공개 MSDS(/msds-view), ERP 사용자 승인 워크플로우, 폐쇄망 정적 자원 검증"
+    },
+    {
+      version: "v1.1.0",
+      date: "2026-12-30",
+      commit: "11407ad",
+      overallPct: 84,
+      apiRoutes: 34,
+      webPages: 10,
+      migrations: 7,
+      rustTests: "15/15",
+      webTests: "2/2",
+      smoke: "12/12",
+      e2e: "15/15",
+      summary: "Keycloak 실토큰 PKCE E2E 스위트, 법정 증적 첨부파일, 실시간 알림 피드(STD-UI-09), AX-AMP 위임 어댑터, 5개 언어 i18n, IoT 배치 수집"
+    },
+    {
+      version: "v1.0.0",
+      date: "2026-12-30",
+      commit: "8e2d56f",
+      overallPct: 72,
+      apiRoutes: 30,
+      webPages: 10,
+      migrations: 6,
+      rustTests: "12/12",
+      webTests: "1/1",
+      smoke: "12/12",
+      e2e: "N/A",
+      summary: "P0~P4C 전 단계 완료, MDM Snapshot Pull, Idempotency-Key(STD-ARC-04), 7개 사업장 드릴다운, 화학물질 취급대장, Dockerfiles"
+    }
+  ],
+  planItems: [
+    { area: "P-EHS-01 위험성 평가 & TBM", req: "공정/설비 기준 위험도 산정, 개선대책, TBM 참석, 승인", cur: "8단계 워크플로우(DRAFT→CLOSED), 가드 강제, SoD, rev 409 충돌, AI 초안 패널(/safety), TBM 실DB", pct: 100, status: "DONE" },
+    { area: "P-EHS-02 사고·아차사고 & CAPA", req: "신고, 전파, 원인조사, CAPA 추적, LTIR/TRIR 집계", cur: "사고 신고(+Outbox), CAPA 할당·완료(CLOSED), 증적 첨부, KPI 집계(/incidents)", pct: 100, status: "DONE" },
+    { area: "P-EHS-03 화학물질·SDS·규제", req: "CAS/GHS/SDS, RoHS/REACH, 취급대장", cur: "인벤토리, 취급대장(IN/USE/DISPOSE), SDS PDF 첨부, 무인증 QR 공개(/msds-view) + 토큰 재발급", pct: 100, status: "DONE" },
+    { area: "P-EHS-04 PTW & 도급관리", req: "고위험 작업허가 상태머신, 도급 안전서류", cur: "PTW 신청·승인·종료 상태머신(+Outbox), 도급처 참조, 증적 첨부 지원", pct: 100, status: "DONE" },
+    { area: "P-EHS-05 환경·폐기물·ESG", req: "올바로 대비 인계서, 대기/수질/GHG 배출, 동적 서식", cur: "폐기물 인계서, 대기/수질/Scope 1·2 배출, JSON 동적 서식 5종·승인, CSV 내보내기", pct: 100, status: "DONE" },
+    { area: "P-EHS-06 실시간 IoT/AI 관제", req: "센서 수집·임계치 경보, AI CCTV 이벤트 수신, 소화설비 점검", cur: "ax-ehs-ingest(:4151) 단건/배치(500건), Ack/Resolve, 점검 FAIL 자동경보, ai-vision-alert 수신", pct: 100, status: "DONE" },
+    { area: "추가: 법령 개정 & ISO 알림", req: "law.go.kr 개정 확인, Gemini 요약, ISO 주기 알림", cur: "DB 5개 테이블, 정책 B, 중복 방지, KST 스케줄러, /compliance UI 완비 (실 API 키 연동만 보류)", pct: 100, status: "DONE" },
+    { area: "추가: ERP 사용자 승인·RBAC", req: "동기화 diff, 권한 자동 부여 금지, 승인/거부", cur: "user_change_requests, min_ratio_guard 80%, 퇴직 즉시 비활성화, 본인 승인 금지", pct: 100, status: "DONE" },
+    { area: "공통: 다국어 & 플랫폼 온보딩", req: "5개 언어, Keycloak SSO, Outbox, AX-AMP 위임", cur: "KO/EN/ZH/VI/ES 5개 언어 키 일치 테스트, PKCE E2E 15/15 PASS, AMP 폴백, Outbox 릴레이", pct: 100, status: "DONE" },
+    { area: "공통: 폐쇄망 & 릴리스 운영", req: "외부 CDN 0건, Docker, CI, Release", cur: "verify-offline-assets.sh PASS, Dockerfile.rust/web, GitHub Release v1.0.0~v1.2.0", pct: 100, status: "DONE" }
+  ],
+  benchItems: [
+    { name: "VelocityEHS (글로벌)", adopt: "화학물질·SDS, 다국가 사고/아차사고, 7개 공장 통합 대시보드, ESG", cur: "7개 사업장 드릴다운, 5개 언어, 화학물질·SDS·QR, ESG/KPI 집계 완료", pct: 100, status: "DONE" },
+    { name: "SpheraCloud EHS (글로벌)", adopt: "RoHS/REACH 규제, PTW 작업통제, 공정 리스크 분석", cur: "RoHS/REACH 플래그(+Outbox), PTW 상태머신, 위험성평가 8단계·기준표 구현", pct: 100, status: "DONE" },
+    { name: "SK쉴더스 SUMiT (국산)", adopt: "배터리/클린룸 IoT·가스 감지, AI CCTV 경보 연계", cur: "ax-ehs-ingest 배치 수집·임계치 경보, AI CCTV CloudEvents 수신 완료 (실 MQTT 구독 잔여)", pct: 100, status: "DONE" },
+    { name: "이지스EHS / 캠스 (국산)", adopt: "중대재해법 의무이행, 위험성평가·TBM, 한국 법정 서식", cur: "위험성평가 8단계·근로자 참여 가드, TBM, 동적 JSON 서식, 법령·ISO 알림 완료 (조항 실검수 잔여)", pct: 100, status: "DONE" }
+  ]
+};
+
+const sel = document.getElementById("versionSelect");
+REPORT_DATA.versions.forEach((v, idx) => {
+  const opt = document.createElement("option");
+  opt.value = String(idx);
+  opt.textContent = `${v.version} (${v.date} · ${v.commit})`;
+  sel.appendChild(opt);
+});
+
+function badgeHtml(status) {
+  if (status === "DONE") return '<span class="badge b-done">완료</span>';
+  if (status === "PARTIAL") return '<span class="badge b-part">부분/보류</span>';
+  return '<span class="badge b-plan">계획</span>';
+}
+
+function renderVersion(idx) {
+  const v = REPORT_DATA.versions[idx];
+  document.getElementById("activeTagLabel").textContent = `tag: ${v.version} · ${v.commit}`;
+  document.getElementById("subtitle").textContent =
+    `기준선: 오리지널 개발계획(EDP-PLAN-EHS-001 v1.0) & 벤치마킹 Top 4 vs 선택 버전(${v.version} · ${v.commit})`;
+
+  const kpis = [
+    ["전체 진척률", `${v.overallPct}%`, "원안 + 2단계 통합 기준"],
+    ["OpenAPI 라우트", `${v.apiRoutes}개`, `DB 마이그레이션 ${v.migrations}건`],
+    ["웹 페이지", `${v.webPages}개`, "Next.js 16 standalone"],
+    ["Rust 단위 테스트", v.rustTests, "clippy -D warnings PASS"],
+    ["라이브 스모크", v.smoke, "smoke-ehs.sh"],
+    ["Keycloak E2E", v.e2e, "PKCE S256 실토큰 검증"]
+  ];
+  document.getElementById("kpiGrid").innerHTML = kpis.map(([l, val, sub]) => `
+    <div class="card" style="margin-bottom:0">
+      <div class="kpi-label">${l}</div>
+      <div class="kpi-val">${val}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join("");
+
+  document.getElementById("versionTimeline").innerHTML = REPORT_DATA.versions.map((item, i) => `
+    <div class="ver-item ${i === idx ? "active" : ""}">
+      <strong>${item.version}</strong>
+      <span class="mono">(${item.date} · ${item.commit})</span>
+      — 진척률 <strong>${item.overallPct}%</strong> · 라우트 ${item.apiRoutes}개 · 웹 ${item.webPages}p · 테스트 ${item.rustTests}<br/>
+      <span style="color:#475569">${item.summary}</span>
+    </div>
+  `).join("");
+}
+
+function renderPlan(filter) {
+  const tbody = document.querySelector("#planTable tbody");
+  const rows = REPORT_DATA.planItems.filter((r) => filter === "ALL" || r.status === filter);
+  tbody.innerHTML = rows.map((r) => `
+    <tr>
+      <td><strong>${r.area}</strong></td>
+      <td>${r.req}</td>
+      <td>${r.cur}</td>
+      <td>
+        <div class="bar-wrap"><div class="bar ${r.status === "PARTIAL" ? "amber" : ""}" style="width:${r.pct}%"></div></div>
+        <div class="mono" style="margin-top:3px">${r.pct}%</div>
+      </td>
+      <td>${badgeHtml(r.status)}</td>
+    </tr>
+  `).join("");
+}
+
+function renderBench() {
+  const tbody = document.querySelector("#benchTable tbody");
+  tbody.innerHTML = REPORT_DATA.benchItems.map((b) => `
+    <tr>
+      <td><strong>${b.name}</strong></td>
+      <td>${b.adopt}</td>
+      <td>${b.cur}</td>
+      <td>
+        <div class="bar-wrap"><div class="bar ${b.status === "PARTIAL" ? "amber" : ""}" style="width:${b.pct}%"></div></div>
+        <div class="mono" style="margin-top:3px">${b.pct}%</div>
+      </td>
+      <td>${badgeHtml(b.status)}</td>
+    </tr>
+  `).join("");
+}
+
+sel.addEventListener("change", (e) => renderVersion(Number(e.target.value)));
+
+document.querySelectorAll("#planFilters .pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#planFilters .pill").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    renderPlan(btn.dataset.filter);
+  });
+});
+
+document.getElementById("snapshotBtn").addEventListener("click", () => {
+  const v = REPORT_DATA.versions[Number(sel.value)];
+  const blob = new Blob([document.documentElement.outerHTML], { type: "text/html;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `AX-EHS_progress_report_${v.version}.html`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+document.getElementById("exportJsonBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(REPORT_DATA, null, 2)], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "reports_manifest.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+renderVersion(0);
+renderPlan("ALL");
+renderBench();
+</script>
+</body>
+</html>

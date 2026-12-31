@@ -1,8 +1,24 @@
 {
   "project": "AX-EHS",
-  "latestVersion": "v1.3.0",
-  "updatedAt": "2026-12-30",
+  "latestVersion": "v1.4.0",
+  "updatedAt": "2026-12-31",
   "versions": [
+    {
+      "version": "v1.4.0",
+      "date": "2026-12-31",
+      "commit": "66373cb",
+      "tag": "v1.3.0+main",
+      "file": "AX-EHS_progress_report_v1.4.0.html",
+      "overallPct": 100,
+      "apiRoutes": 61,
+      "webPages": 12,
+      "migrations": 10,
+      "rustTests": "25/25",
+      "webTests": "5/5",
+      "smoke": "12/12",
+      "e2e": "Keycloak 15/15 · Playwright 15/15",
+      "summary": "실 MQTT 브로커 구독(rumqttc+Mosquitto 실검증), Playwright 브라우저 UI E2E(15/15), e2e-playbook 산출물(/playbooks, /manual, 시나리오 북, 링크 검증 테스트) 완료 및 OpenAPI 실 경로 수(61개) 정정"
+    },
     {
       "version": "v1.3.0",
       "date": "2026-12-30",
