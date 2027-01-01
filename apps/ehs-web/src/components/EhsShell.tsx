@@ -213,7 +213,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
           </select>
         </div>
         {/* STD-UI-07: ax-common.js 공통 도구(EP 가기, 종 알림, 4대 사용자 메뉴) 삽입 영역 */}
-        <div className="flex items-center gap-2">
+        <div className="ax-guide-group">
           <GuideMenu />
           <div data-ax-tools className="flex items-center gap-2" />
         </div>
