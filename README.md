@@ -31,6 +31,19 @@ cd apps/ehs-web && npm run typecheck && npm run build
 bash scripts/smoke-ehs.sh
 ```
 
+## 사용자 가이드
+
+상단 `사용자 가이드` 버튼에서 **E2E 시나리오 · Playbook · 사용설명서** 3탭을 본다(`STD-UI-10`). 플레이북 체크 진도는 로그인 계정에 저장한다(`GET/PATCH /api/v1/me/playbook-progress`).
+
+- 진도 테이블: `services/crates/ax-ehs-api/migrations/202701010001_playbook_progress.sql` 적용이 필요하다.
+- E2E 결과는 개발 환경 기준이다. 법령 동기화(`LAW_OC`), IoT MQTT 경보, 위험성평가 최종 승인·종결은 미확인이다.
+
+## 위험성평가 승인 통제
+
+- 승인 경로는 8단계 상태 전이(`POST /api/v1/ehs/risk-workflow/{id}/transition`)뿐이다. 우회하던 `/risk-assessments/{id}/review` API와 `빠른승인` 버튼은 삭제했다.
+- `상세 입력`에서 AI 제안 검토, 대책·담당자·기한·증빙, 잔여 위험, 근로자 참여를 저장한다.
+- 작성자는 자기 평가를 승인할 수 없다. 승인 후에는 결과 공유 기록만 가능하고, 종결·취소 후에는 수정할 수 없다.
+
 ## 프로젝트 문서
 
 - [00. 벤치마킹 및 구성 요구사항](docs/00_벤치마킹_및_구성요구사항.md)

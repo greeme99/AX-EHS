@@ -2,8 +2,9 @@
 // AX-EHS 안전·보건 탭으로 위험성 평가, 일일 TBM, 고위험 작업허가(PTW) 상태 전이를 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
+import { RiskReviewPanel, type Participation, type RiskItem } from "@/components/RiskReviewPanel";
 
 interface RiskRow {
   id: string;
@@ -16,6 +17,8 @@ interface RiskRow {
   status: string;
   workflowState?: string;
   rev?: number;
+  items?: RiskItem[];
+  participation?: Participation[];
 }
 
 const RISK_STAGES = [
@@ -137,6 +140,9 @@ export default function SafetyPage() {
     return () => window.removeEventListener("ehs-site-change", onSite);
   }, [loadData]);
 
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detail = risks.find((r) => r.id === detailId);
+
   const generateAiDraft = async (risk: RiskRow) => {
     try {
       const res = await ehsFetch<{ rev: number; notice: string }>(
@@ -188,37 +194,12 @@ export default function SafetyPage() {
         }),
       });
       setRisks((prev) => [created, ...prev]);
-    } catch {
-      setRisks((prev) => [
-        {
-          id: `ra-${Date.now()}`,
-          plantCode,
-          workCenterCode: "LINE-01",
-          title: title.trim(),
-          hazardFactor: hazardFactor.trim(),
-          likelihood,
-          severity,
-          status: "DRAFT",
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setTitle("");
     setHazardFactor("");
-  };
-
-  const reviewRisk = async (id: string, nextStatus: "APPROVED" | "CLOSED") => {
-    try {
-      await ehsFetch(`/api/v1/ehs/risk-assessments/${id}/review`, {
-        method: "POST",
-        body: JSON.stringify({ nextStatus }),
-      });
-    } catch {
-      // 폴백 상태 갱신 허용
-    }
-    setRisks((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r))
-    );
   };
 
   const addTbm = async (e: React.FormEvent) => {
@@ -238,18 +219,9 @@ export default function SafetyPage() {
         }),
       });
       setTbms((prev) => [created, ...prev]);
-    } catch {
-      setTbms((prev) => [
-        {
-          id: `tbm-${Date.now()}`,
-          plantCode,
-          meetingDate,
-          topic: tbmTopic.trim(),
-          attendeeCount,
-          leaderEmpNo: window.AX_USER?.empNo ?? "EHS-001",
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setTbmTopic("");
   };
@@ -275,18 +247,9 @@ export default function SafetyPage() {
         }),
       });
       setPermits((prev) => [created, ...prev]);
-    } catch {
-      setPermits((prev) => [
-        {
-          id: `ptw-${Date.now()}`,
-          plantCode,
-          permitType,
-          workLocation: workLocation.trim(),
-          contractorPartnerCode: contractorCode.trim() || null,
-          status: "DRAFT",
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setWorkLocation("");
     setContractorCode("");
@@ -301,8 +264,9 @@ export default function SafetyPage() {
         method: "POST",
         body: JSON.stringify({ nextStatus }),
       });
-    } catch {
-      // 폴백 상태 갱신 허용
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setPermits((prev) =>
       prev.map((p) => (p.id === id ? { ...p, status: nextStatus } : p))
@@ -403,6 +367,9 @@ export default function SafetyPage() {
               {workflowMsg}
             </div>
           ) : null}
+          {detail ? (
+            <RiskReviewPanel key={`${detail.id}-${detail.rev}`} risk={detail} onSaved={loadData} onClose={() => setDetailId(null)} />
+          ) : null}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             <div className="lg:col-span-2 rounded-lg border border-[var(--ax-border)] bg-[var(--ax-surface)] overflow-hidden">
               <table className="w-full text-xs">
@@ -456,15 +423,13 @@ export default function SafetyPage() {
                                 → {next}
                               </button>
                             ) : null}
-                            {r.status === "DRAFT" ? (
-                              <button
-                                type="button"
-                                onClick={() => void reviewRisk(r.id, "APPROVED")}
-                                className="px-2 py-0.5 rounded border border-emerald-600 text-emerald-700 font-semibold"
-                              >
-                                빠른승인
-                              </button>
-                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() => setDetailId(r.id)}
+                              className="px-2 py-0.5 rounded border border-[var(--ax-border)] font-semibold"
+                            >
+                              상세 입력
+                            </button>
                           </div>
                         </td>
                       </tr>

@@ -2,7 +2,7 @@
 // AX-EHS 현장 관제·점검 탭으로 /api/v1/ehs/alerts 및 /inspections 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { EmergencyDrillsPanel } from "@/components/BenchmarkPanels";
 
@@ -84,8 +84,9 @@ export default function MonitoringPage() {
     const action = next === "ACK" ? "ack" : "resolve";
     try {
       await ehsFetch(`/api/v1/ehs/alerts/${id}/${action}`, { method: "POST" });
-    } catch {
-      // 폴백 상태 갱신 허용
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status: next } : a)));
   };
@@ -107,19 +108,12 @@ export default function MonitoringPage() {
         }),
       });
       setInspections((prev) => [created, ...prev]);
-    } catch {
-      setInspections((prev) => [
-        {
-          id: `ins-${Date.now()}`,
-          plantCode,
-          machineCode: machineCode.trim(),
-          facilityType,
-          inspectedAt,
-          result,
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
+    // FAIL 점검은 서버가 경보를 만들므로 목록을 다시 읽는다.
+    void loadData();
     setMachineCode("");
   };
 

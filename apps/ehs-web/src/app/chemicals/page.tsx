@@ -2,7 +2,7 @@
 // AX-EHS 화학물질·SDS, RoHS/REACH 규제 및 유해화학물질 입출고·취급 대장 화면을 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { AttachmentPanel } from "@/components/AttachmentPanel";
 
@@ -80,7 +80,7 @@ export default function ChemicalsPage() {
     try {
       const data = await ehsFetch<ChemicalItem[]>(`/api/v1/ehs/chemicals${qs}`);
       setItems(data);
-      if (data.length > 0) setSelected(data[0]);
+      setSelected(data[0] ?? null);
     } catch {
       // 미인증·오프라인 시 폴백 유지
     }
@@ -125,19 +125,9 @@ export default function ChemicalsPage() {
       });
       setItems((prev) => [created, ...prev]);
       setSelected(created);
-    } catch {
-      const local: ChemicalItem = {
-        id: `chem-${Date.now()}`,
-        plantCode,
-        itemCode: itemCode.trim(),
-        chemicalName: chemicalName.trim(),
-        casNo: casNo.trim(),
-        sdsVersion: "v1.0",
-        rohsCompliant: true,
-        reachSvhc,
-      };
-      setItems((prev) => [local, ...prev]);
-      setSelected(local);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setItemCode("");
     setChemicalName("");
@@ -162,20 +152,9 @@ export default function ChemicalsPage() {
         }
       );
       setUsageLogs((prev) => [created, ...prev]);
-    } catch {
-      setUsageLogs((prev) => [
-        {
-          id: `u-${Date.now()}`,
-          chemicalId: selected.id,
-          txType,
-          quantity,
-          unit,
-          handlerEmpNo: window.AX_USER?.empNo ?? "EHS-001",
-          workNote: workNote.trim() || null,
-          loggedAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setWorkNote("");
   };

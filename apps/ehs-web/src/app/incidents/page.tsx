@@ -2,7 +2,7 @@
 // AX-EHS 사고·아차사고 신고 및 CAPA 시정조치 상세 패널을 /incidents 및 /incidents/:id/capas 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { AttachmentPanel } from "@/components/AttachmentPanel";
 import { SafetyRatesBar } from "@/components/BenchmarkPanels";
@@ -51,7 +51,8 @@ export default function IncidentsPage() {
 
   const [actionTitle, setActionTitle] = useState("");
   const [ownerEmpNo, setOwnerEmpNo] = useState("EHS-001");
-  const [dueDate, setDueDate] = useState("2026-12-31");
+  // 기본 기한은 일주일 뒤. 과거 날짜를 미리 채우지 않는다.
+  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10));
 
   const loadIncidents = useCallback(async () => {
     const plant = getActivePlantParam();
@@ -59,7 +60,7 @@ export default function IncidentsPage() {
     try {
       const data = await ehsFetch<IncidentItem[]>(`/api/v1/ehs/incidents${qs}`);
       setItems(data);
-      if (data.length > 0) setSelectedIncident(data[0]);
+      setSelectedIncident(data[0] ?? null);
     } catch {
       // 미인증·오프라인 시 폴백 유지
     }
@@ -106,18 +107,9 @@ export default function IncidentsPage() {
       });
       setItems((prev) => [created, ...prev]);
       setSelectedIncident(created);
-    } catch {
-      const local: IncidentItem = {
-        id: `inc-${Date.now()}`,
-        plantCode,
-        incidentType,
-        isSerious,
-        title: title.trim(),
-        occurredAt,
-        status: "REPORTED",
-      };
-      setItems((prev) => [local, ...prev]);
-      setSelectedIncident(local);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setTitle("");
     setIsSerious(false);
@@ -139,18 +131,9 @@ export default function IncidentsPage() {
         }
       );
       setCapas((prev) => [...prev, created]);
-    } catch {
-      setCapas((prev) => [
-        ...prev,
-        {
-          id: `capa-${Date.now()}`,
-          incidentId: selectedIncident.id,
-          actionTitle: actionTitle.trim(),
-          ownerEmpNo: ownerEmpNo.trim(),
-          dueDate,
-          status: "OPEN",
-        },
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setActionTitle("");
   };
@@ -158,8 +141,9 @@ export default function IncidentsPage() {
   const handleCompleteCapa = async (capaId: string) => {
     try {
       await ehsFetch(`/api/v1/ehs/capas/${capaId}/complete`, { method: "POST" });
-    } catch {
-      // 폴백 상태 갱신 허용
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setCapas((prev) =>
       prev.map((c) => (c.id === capaId ? { ...c, status: "CLOSED" } : c))

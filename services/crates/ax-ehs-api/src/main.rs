@@ -10,6 +10,7 @@ mod p2;
 mod p3;
 mod p4;
 mod phase2;
+mod playbook;
 mod safety;
 mod sync;
 
@@ -122,13 +123,10 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/health/ready", get(health_ready))
         .route("/api/v1/ehs/sites", get(safety::list_sites))
+        .route("/api/v1/me/playbook-progress", get(playbook::get).patch(playbook::patch))
         .route(
             "/api/v1/ehs/risk-assessments",
             get(safety::list_risk_assessments).post(safety::create_risk_assessment),
-        )
-        .route(
-            "/api/v1/ehs/risk-assessments/:id/review",
-            post(safety::review_risk_assessment),
         )
         .route(
             "/api/v1/ehs/tbm",
@@ -385,7 +383,6 @@ mod tests {
             "/api/v1/health/ready:",
             "/api/v1/ehs/sites:",
             "/api/v1/ehs/risk-assessments:",
-            "/api/v1/ehs/risk-assessments/{id}/review:",
             "/api/v1/ehs/tbm:",
             "/api/v1/ehs/incidents:",
             "/api/v1/ehs/incidents/{id}/capas:",

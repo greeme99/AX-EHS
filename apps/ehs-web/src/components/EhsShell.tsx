@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { GuideMenu } from "@/components/GuideMenu";
 import { getAuthUser, logoutKeycloak } from "@/lib/auth";
 import { ehsFetch } from "@/lib/api";
 import { DICT, EhsLang, getStoredLang, LANG_OPTIONS, resolveLang } from "@/lib/i18n";
@@ -67,6 +68,14 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   const t = DICT[lang];
+  const [saveError, setSaveError] = useState("");
+
+  useEffect(() => {
+    const onError = (ev: Event) => setSaveError((ev as CustomEvent<string>).detail);
+    window.addEventListener("ehs-save-error", onError);
+    return () => window.removeEventListener("ehs-save-error", onError);
+  }, []);
+  useEffect(() => setSaveError(""), [pathname]);
   const activeTab = TABS.find((tab) => tab.href === pathname) ?? TABS[0];
   const activeLabel = t[activeTab.key];
 
@@ -159,9 +168,10 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
     void syncFeed();
     const timer = window.setInterval(() => void syncFeed(), 15000);
     return () => window.clearInterval(timer);
-  }, [site]);
+    // pathname: 로그인 콜백 후 새로고침 없이 이동해도 인증 상태를 다시 읽는다.
+  }, [site, pathname]);
 
-  if (pathname === "/login" || pathname === "/auth/callback") {
+  if (pathname === "/login" || pathname === "/auth/callback" || pathname === "/guide") {
     return <>{children}</>;
   }
 
@@ -203,7 +213,10 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
           </select>
         </div>
         {/* STD-UI-07: ax-common.js 공통 도구(EP 가기, 종 알림, 4대 사용자 메뉴) 삽입 영역 */}
-        <div data-ax-tools className="flex items-center gap-2" />
+        <div className="flex items-center gap-2">
+          <GuideMenu />
+          <div data-ax-tools className="flex items-center gap-2" />
+        </div>
       </header>
 
       {/* STD-UI-00 / STD-UI-03 / STD-UI-05: 메뉴 탭바 52px, #1b2a57, 0.9rem 700, 첫 항목 MES 집 SVG */}
@@ -261,7 +274,15 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main className="flex-1 p-6 overflow-auto">{children}</main>
+        <main className="flex-1 p-6 overflow-auto">
+          {saveError ? (
+            <div role="alert" className="mb-3 flex items-center justify-between gap-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              <span>저장하지 못했습니다: {saveError}</span>
+              <button type="button" onClick={() => setSaveError("")} className="underline">닫기</button>
+            </div>
+          ) : null}
+          {children}
+        </main>
       </div>
     </div>
   );
