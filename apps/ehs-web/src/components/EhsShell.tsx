@@ -171,7 +171,7 @@ export function EhsShell({ children }: { children: React.ReactNode }) {
     // pathname: 로그인 콜백 후 새로고침 없이 이동해도 인증 상태를 다시 읽는다.
   }, [site, pathname]);
 
-  if (pathname === "/login" || pathname === "/auth/callback") {
+  if (pathname === "/login" || pathname === "/auth/callback" || pathname === "/guide") {
     return <>{children}</>;
   }
 
