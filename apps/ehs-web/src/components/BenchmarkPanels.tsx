@@ -2,7 +2,7 @@
 // 벤치마킹 Top 4 100% 보완 UI 패널(SAPA 자가진단·비상대응 훈련·LTIR/TRIR·ESG/RoHS 감사)을 제공한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 
 interface SapaItem {
   id: string;
@@ -164,8 +164,9 @@ export function EmergencyDrillsPanel() {
       });
       setTitle("");
       await load();
-    } catch {
-      // 오류 무시
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
   };
 

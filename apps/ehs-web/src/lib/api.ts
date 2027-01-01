@@ -42,6 +42,12 @@ export async function ehsFetch<T>(
   return (body as ApiSuccess<T>).data;
 }
 
+/** 저장 실패를 셸의 오류 배너에 알린다. 실패한 입력을 성공처럼 보이게 하지 않는다. */
+export function reportSaveError(err: unknown) {
+  const reason = err instanceof Error ? err.message : "알 수 없는 오류";
+  window.dispatchEvent(new CustomEvent("ehs-save-error", { detail: reason }));
+}
+
 /** 현재 선택된 사업장 코드를 조회한다 (ALL이면 undefined). */
 export function getActivePlantParam(): string | undefined {
   if (typeof window === "undefined") return undefined;

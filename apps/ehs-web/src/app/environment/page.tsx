@@ -2,7 +2,7 @@
 // AX-EHS 환경·ESG 탭으로 폐기물 인계서, JSON 동적 법정 서식 제출, 온실가스·배출 및 EIS KPI 발행을 실 API와 연동한다.
 
 import { useCallback, useEffect, useState } from "react";
-import { ehsFetch, getActivePlantParam } from "@/lib/api";
+import { ehsFetch, getActivePlantParam, reportSaveError } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { EsgAuditBar } from "@/components/BenchmarkPanels";
 
@@ -108,7 +108,7 @@ export default function EnvironmentPage() {
   const [category, setCategory] = useState<EmissionItem["category"]>("GHG_SCOPE2");
   const [metricName, setMetricName] = useState("");
   const [measuredValue, setMeasuredValue] = useState(10);
-  const [recordedMonth, setRecordedMonth] = useState("2026-12");
+  const [recordedMonth, setRecordedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [kpiNotice, setKpiNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -162,20 +162,9 @@ export default function EnvironmentPage() {
         }),
       });
       setManifests((prev) => [created, ...prev]);
-    } catch {
-      setManifests((prev) => [
-        {
-          id: `w-${Date.now()}`,
-          plantCode,
-          wasteCode: "01-02-99",
-          wasteName: wasteName.trim(),
-          quantityKg,
-          vendorPartnerCode: "PT-00012",
-          allbaroSlipNo: allbaroSlipNo.trim() || "PENDING",
-          disposedAt,
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setWasteName("");
     setAllbaroSlipNo("");
@@ -214,8 +203,9 @@ export default function EnvironmentPage() {
         method: "POST",
         body: JSON.stringify({ decision }),
       });
-    } catch {
-      // 폴백 상태 갱신 허용
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setSubmissions((prev) =>
       prev.map((s) => (s.id === id ? { ...s, approvalStatus: decision } : s))
@@ -240,19 +230,9 @@ export default function EnvironmentPage() {
         }),
       });
       setEmissions((prev) => [created, ...prev]);
-    } catch {
-      setEmissions((prev) => [
-        {
-          id: `em-${Date.now()}`,
-          plantCode,
-          category,
-          metricName: metricName.trim(),
-          measuredValue,
-          unit,
-          recordedMonth,
-        },
-        ...prev,
-      ]);
+    } catch (err) {
+      reportSaveError(err);
+      return;
     }
     setMetricName("");
   };

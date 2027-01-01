@@ -65,6 +65,7 @@ export const MANUAL_TOPICS: ManualTopic[] = [
     ],
     steps: [
       "위험성평가 탭에서 신규 평가를 등록하거나 DRAFT 건에 AI 초안을 추가한다.",
+      "상세 입력에서 AI 제안 검토, 대책·담당자·기한·증빙, 잔여 위험, 근로자 참여를 저장한다.",
       "근로자 4단계 참여·대책·증빙 조건을 충족한 뒤 다음 단계 전이 버튼을 실행한다.",
       "작업허가(PTW) 탭에서 신청 → SUBMITTED → APPROVED → CLOSED 상태를 전이한다.",
     ],
@@ -74,6 +75,7 @@ export const MANUAL_TOPICS: ManualTopic[] = [
     ],
     knowledge: [
       "AI 초안은 review=PENDING 상태로 저장되며 사람 검토 전에는 PARTICIPATION 전이가 차단된다.",
+      "승인 경로는 8단계 전이뿐이며, 승인 후에는 근로자 결과 공유만 기록할 수 있고 종결 후에는 수정할 수 없다.",
       "API 키(GEMINI_API_KEY) 미설정 시 AI 초안은 simulation 모드로 동작한다.",
     ],
   },
@@ -223,7 +225,7 @@ export const PLAYBOOKS: Playbook[] = [
         setup: "DRAFT 상태 평가 건에서 AI 초안 버튼을 눌러 review=PENDING 항목을 추가한다.",
         steps: [
           "1) → PARTICIPATION 버튼을 클릭해 서버 가드 차단(HTTP 409)을 확인한다.",
-          "2) AI 항목의 review를 검토 완료로 저장하고 4단계 근로자 참여 기록을 입력한다.",
+          "2) 상세 입력에서 AI 제안 검토 완료를 체크하고 4단계 근로자 참여 기록을 저장한다.",
           "3) 작성자와 다른 승인자로 APPROVED, sharedAt 기록 후 CLOSED 전이를 완료한다.",
         ],
         result: "review=PENDING 잔존 시 PARTICIPATION 전이 차단(GUARD_FAILED), 작성자=승인자 시 APPROVED 차단(SoD).",

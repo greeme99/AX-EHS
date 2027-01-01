@@ -177,7 +177,7 @@ pub async fn update_risk_items(
     let company = user.company_code_or_default();
 
     let row = sqlx::query(
-        "SELECT plant_code, items, participation, rev FROM ehs.risk_assessments
+        "SELECT plant_code, items, participation, rev, workflow_state FROM ehs.risk_assessments
          WHERE id = $1 AND company_code = $2",
     )
     .bind(risk_id)
@@ -199,6 +199,20 @@ pub async fn update_risk_items(
             "rev-conflict",
             "Revision Conflict",
             format!("baseRev({}) does not match server rev({current_rev}).", req.base_rev),
+        ));
+    }
+
+    // 승인 후에는 결과 공유 기록만, 종결·취소 후에는 아무것도 바꿀 수 없다.
+    let workflow_state: String = row.get("workflow_state");
+    let edits_content = req.items.is_some() || req.participation.is_some();
+    if matches!(workflow_state.as_str(), "CLOSED" | "CANCELLED")
+        || (workflow_state == "APPROVED" && edits_content)
+    {
+        return Err(ProblemDetail::new(
+            StatusCode::CONFLICT,
+            "record-locked",
+            "Record Locked",
+            format!("{workflow_state} 상태의 평가는 수정할 수 없습니다."),
         ));
     }
 

@@ -177,11 +177,11 @@ try:
     check("2. POST /risk-assessments + Idempotency-Key 멱등", st1 == 201 and st2 == 201 and r1["data"]["id"] == r2["data"]["id"], f"{st1}/{st2}")
     created["risk_id"] = r1["data"]["id"]
 
-    st, rev = http_json(
+    st, _ = http_json(
         f"{API}/api/v1/ehs/risk-assessments/{created['risk_id']}/review",
         method="POST", headers=auth_hdr, data={"nextStatus": "APPROVED"},
     )
-    check("3. POST /risk-assessments/:id/review (APPROVED)", st == 200 and rev["data"]["status"] == "APPROVED", str(rev))
+    check("3. 승인 직행 API 없음 (8단계 전이만 허용)", st == 404, str(st))
 
     st, inc = http_json(
         f"{API}/api/v1/ehs/incidents",

@@ -79,6 +79,8 @@ pub struct RiskAssessmentRow {
     pub rev: i32,
     pub assessor_emp_no: String,
     pub created_at: DateTime<Utc>,
+    pub items: serde_json::Value,
+    pub participation: serde_json::Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,12 +94,6 @@ pub struct CreateRiskAssessmentReq {
     pub likelihood: i16,
     pub severity: i16,
     pub mitigation_plan: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReviewRiskReq {
-    pub next_status: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -226,7 +222,7 @@ pub async fn list_risk_assessments(
     let rows = sqlx::query(
         "SELECT id, company_code, plant_code, work_center_code, machine_code, title, hazard_factor,
                 likelihood, severity, risk_score, mitigation_plan, status, workflow_state, rev,
-                assessor_emp_no, created_at
+                assessor_emp_no, created_at, items, participation
          FROM ehs.risk_assessments
          WHERE company_code = $1 AND ($2::text IS NULL OR plant_code = $2)
          ORDER BY created_at DESC
@@ -264,6 +260,8 @@ pub async fn list_risk_assessments(
                 rev: r.get("rev"),
                 assessor_emp_no: r.get("assessor_emp_no"),
                 created_at: r.get("created_at"),
+                items: r.get("items"),
+                participation: r.get("participation"),
             }
         })
         .collect();
@@ -342,6 +340,8 @@ pub async fn create_risk_assessment(
         rev: 1,
         assessor_emp_no: user.sub,
         created_at: row.get("created_at"),
+        items: json!([]),
+        participation: json!([]),
     }))
     .map_err(|_| ProblemDetail::internal())?;
 
@@ -358,49 +358,6 @@ pub async fn create_risk_assessment(
     }
 
     Ok((StatusCode::CREATED, Json(resp_body)))
-}
-
-pub async fn review_risk_assessment(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(risk_id): Path<Uuid>,
-    Json(req): Json<ReviewRiskReq>,
-) -> Result<Json<ApiResponse<serde_json::Value>>, ProblemDetail> {
-    let user = state
-        .jwt
-        .verify_headers(&headers, WRITE_SAFETY_ROLES)
-        .await?;
-    if req.next_status != "APPROVED" && req.next_status != "CLOSED" {
-        return Err(ProblemDetail::bad_request(
-            "nextStatus must be APPROVED or CLOSED.",
-        ));
-    }
-    let company = user.company_code_or_default();
-
-    let affected = sqlx::query(
-        "UPDATE ehs.risk_assessments
-         SET status = $1, updated_at = NOW()
-         WHERE id = $2 AND company_code = $3",
-    )
-    .bind(&req.next_status)
-    .bind(risk_id)
-    .bind(company)
-    .execute(&state.db)
-    .await
-    .map_err(|e| {
-        tracing::error!(error = %e, "failed to review risk_assessment");
-        ProblemDetail::internal()
-    })?
-    .rows_affected();
-
-    if affected == 0 {
-        return Err(ProblemDetail::bad_request("Risk assessment not found."));
-    }
-
-    Ok(Json(ApiResponse::ok(json!({
-        "riskId": risk_id,
-        "status": req.next_status
-    }))))
 }
 
 pub async fn list_tbm(
