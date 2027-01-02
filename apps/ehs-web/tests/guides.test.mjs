@@ -40,8 +40,9 @@ test("플레이북 시나리오 및 사용설명서 주제 ID가 전역에서 �
   assert.ok(ids.length >= 13, `expected >= 13 manual+playbook IDs, got ${ids.length}`);
 });
 
-test("EhsShell 상단 메뉴에 /playbooks 와 /manual 이 모두 노출되어 있다", () => {
+test("STD-UI-10: EhsShell 헤더에 GuideMenu(사용자 가이드)만 노출되고 탭바 중복(/playbooks, /manual)이 없다", () => {
   const shell = fs.readFileSync(SHELL_PATH, "utf8");
-  assert.ok(shell.includes('href: "/playbooks"'), "missing /playbooks menu link");
-  assert.ok(shell.includes('href: "/manual"'), "missing /manual menu link");
+  assert.ok(shell.includes("<GuideMenu />"), "missing <GuideMenu /> in GNB header");
+  assert.ok(!shell.includes('href: "/playbooks"'), "duplicate /playbooks tab must be removed from TABS");
+  assert.ok(!shell.includes('href: "/manual"'), "duplicate /manual tab must be removed from TABS");
 });

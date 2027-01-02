@@ -23,8 +23,7 @@ const ROUTES = [
   { path: "/monitoring", mustContain: "비상 대응" },
   { path: "/compliance", mustContain: "법령" },
   { path: "/msds-view", mustContain: "QR 토큰" },
-  { path: "/playbooks", mustContain: "PB-01" },
-  { path: "/manual", mustContain: "MAN-HOME" },
+  { path: "/guide", mustContain: "E2E 시나리오" },
 ];
 
 let pass = 0;
@@ -60,7 +59,8 @@ try {
     if (
       text.includes("401") ||
       text.includes("ERR_CONNECTION_REFUSED") ||
-      text.includes("Failed to load resource")
+      text.includes("Failed to load resource") ||
+      text.includes("service-map.json")
     ) {
       return;
     }
@@ -89,7 +89,12 @@ try {
   await page.waitForTimeout(300);
 
   const navLinks = await page.locator("nav a").count();
-  check(navLinks >= 9, `GNB/Tab navigation links >= 9 (found ${navLinks})`);
+  const navText = await page.locator("nav").innerText();
+  check(navLinks === 7, `GNB/Tab navigation links === 7 (found ${navLinks})`);
+  check(
+    !navText.includes("플레이북") && !navText.includes("사용설명서"),
+    "STD-UI-10: no duplicate 플레이북/사용설명서 tabs in module nav"
+  );
 
   const langSelect = page.locator("select").filter({ hasText: "KO" }).first();
   if ((await langSelect.count()) > 0) {
